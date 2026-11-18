@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="id" data-theme="light">
 
 <head>
   <meta charset="UTF-8">
@@ -7,7 +7,17 @@
   <meta name="description"
     content="Dashboard KPI interaktif untuk Divisi Design — menampilkan kecepatan kerja, jumlah project, dan performa per designer.">
   <title>KPI Dashboard — Divisi Design</title>
-  <link rel="stylesheet" href="style.css?v=26">
+  <script>
+    (function () {
+      try {
+        var savedTheme = localStorage.getItem('kpi_theme') || 'light';
+        document.documentElement.setAttribute('data-theme', savedTheme);
+      } catch (e) {}
+    })();
+  </script>
+  <!-- Remix Icon Library -->
+  <link href="https://cdn.jsdelivr.net/npm/remixicon@4.5.0/fonts/remixicon.css" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=27">
   <link rel="icon" href="LogoPP.jpg" type="image/x-icon">
   <!-- Chart.js -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
@@ -34,16 +44,11 @@
   <div class="upload-overlay" id="uploadOverlay">
     <button class="upload-close" id="uploadClose" aria-label="Tutup">&times;</button>
     <div class="upload-modal" id="uploadModal">
-      <div class="upload-icon">📊</div>
+      <div class="upload-icon"><i class="ri-file-excel-2-line"></i></div>
       <h3>Upload File Excel</h3>
       <p>Drag & drop file .xlsx ke sini atau klik tombol di bawah</p>
       <button class="upload-file-btn" id="uploadFileBtn">
-        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
-          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-          <polyline points="17 8 12 3 7 8" />
-          <line x1="12" y1="3" x2="12" y2="15" />
-        </svg>
+        <i class="ri-upload-2-line"></i>
         Pilih File
       </button>
       <input type="file" id="fileInput" accept=".xlsx,.xls" hidden>
@@ -59,7 +64,7 @@
     <!-- Header -->
     <header class="header">
       <div class="header-left">
-        <div class="logo-icon">📐</div>
+        <div class="logo-icon"><i class="ri-compasses-2-line"></i></div>
         <div class="header-title">
           <h1>KPI Dashboard</h1>
           <p>Divisi Design — Performance Tracker</p>
@@ -67,49 +72,28 @@
       </div>
       <div class="header-right">
         <div class="period-badge" id="periodBadge">
-          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none"
-            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="4" width="18" height="18" rx="2" />
-            <line x1="16" y1="2" x2="16" y2="6" />
-            <line x1="8" y1="2" x2="8" y2="6" />
-            <line x1="3" y1="10" x2="21" y2="10" />
-          </svg>
+          <i class="ri-calendar-event-line"></i>
           <span id="periodText">Memuat...</span>
         </div>
+        <button class="theme-toggle-btn" id="themeToggleBtn" title="Ganti Tema (Light / Dark Mode)" aria-label="Ganti Tema">
+          <i class="ri-sun-line" id="themeToggleIcon"></i>
+          <span class="theme-toggle-label" id="themeToggleLabel">Light</span>
+        </button>
         <button class="odoo-sync-btn" id="odooSyncBtn" title="Tarik data terbaru dari Odoo">
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
-            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="23 4 23 10 17 10" />
-            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
-          </svg>
+          <i class="ri-refresh-line"></i>
           <span class="odoo-sync-label">Sync Odoo</span>
           <span class="odoo-sync-spinner" id="odooSyncSpinner" style="display:none"></span>
         </button>
         <button class="export-btn" id="exportBtn" disabled>
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
-            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-            <polyline points="7 10 12 15 17 10" />
-            <line x1="12" y1="15" x2="12" y2="3" />
-          </svg>
+          <i class="ri-download-2-line"></i>
           Export KPI
         </button>
         <button class="sync-db-btn" id="syncDbBtn" style="display:none" title="Migrasi data lokal ke Supabase Database">
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
-            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <ellipse cx="12" cy="5" rx="9" ry="3" />
-            <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" />
-            <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
-          </svg>
+          <i class="ri-database-2-line"></i>
           Sync ke DB
         </button>
         <button class="upload-btn" id="openUploadBtn">
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
-            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-            <polyline points="17 8 12 3 7 8" />
-            <line x1="12" y1="3" x2="12" y2="15" />
-          </svg>
+          <i class="ri-upload-cloud-2-line"></i>
           Upload Excel
         </button>
       </div>
@@ -189,23 +173,23 @@
     <!-- Navigation Bar -->
     <nav class="dashboard-nav" id="dashboardNav">
       <button class="nav-tab active" data-tab="overview">
-        <span class="nav-tab-icon">📊</span>
+        <span class="nav-tab-icon"><i class="ri-dashboard-3-line"></i></span>
         <span class="nav-tab-label">Overview</span>
       </button>
       <button class="nav-tab" data-tab="designer">
-        <span class="nav-tab-icon">👥</span>
+        <span class="nav-tab-icon"><i class="ri-team-line"></i></span>
         <span class="nav-tab-label">Performa Designer</span>
       </button>
       <button class="nav-tab" data-tab="workflow">
-        <span class="nav-tab-icon">🔄</span>
+        <span class="nav-tab-icon"><i class="ri-flow-chart"></i></span>
         <span class="nav-tab-label">Analisis Workflow</span>
       </button>
       <button class="nav-tab" data-tab="kanban">
-        <span class="nav-tab-icon">📌</span>
+        <span class="nav-tab-icon"><i class="ri-kanban-view-2"></i></span>
         <span class="nav-tab-label">Kanban Board</span>
       </button>
       <button class="nav-tab" data-tab="table">
-        <span class="nav-tab-icon">📋</span>
+        <span class="nav-tab-icon"><i class="ri-table-line"></i></span>
         <span class="nav-tab-label">Detail Data</span>
       </button>
     </nav>
@@ -215,25 +199,25 @@
       <!-- Summary Cards -->
       <section class="summary-grid">
         <div class="summary-card">
-          <div class="card-icon">📋</div>
+          <div class="card-icon"><i class="ri-folder-chart-line"></i></div>
           <div class="card-label">Total Project</div>
           <div class="card-value" id="totalProjects">0</div>
           <div class="card-sub" id="totalProjectsSub">dari semua data</div>
         </div>
         <div class="summary-card">
-          <div class="card-icon">⚡</div>
+          <div class="card-icon"><i class="ri-flashlight-line"></i></div>
           <div class="card-label">Rata-Rata Kecepatan</div>
           <div class="card-value" id="avgSpeed">0</div>
           <div class="card-sub" id="avgSpeedSub">hari (File In → CTP/Review)</div>
         </div>
         <div class="summary-card">
-          <div class="card-icon">👥</div>
+          <div class="card-icon"><i class="ri-user-star-line"></i></div>
           <div class="card-label">Designer Aktif</div>
           <div class="card-value" id="activeDesigners">0</div>
           <div class="card-sub" id="activeDesignersSub">designer dengan project</div>
         </div>
         <div class="summary-card">
-          <div class="card-icon">⚠️</div>
+          <div class="card-icon"><i class="ri-error-warning-line"></i></div>
           <div class="card-label">Anomali</div>
           <div class="card-value" id="anomalyCount">0</div>
           <div class="card-sub" id="anomalyCountSub">data dengan selisih negatif</div>
@@ -278,16 +262,11 @@
       <section class="kpi-scorecard-section" id="kpiScorecardSection">
         <div class="section-header" style="display:flex;justify-content:space-between;align-items:center;">
           <div>
-            <h2 class="section-title">🎯 KPI Scorecard per Designer</h2>
+            <h2 class="section-title"><i class="ri-focus-3-line section-title-icon"></i> KPI Scorecard per Designer</h2>
             <p class="section-subtitle">Standard on target: Kecepatan ≤ 12 hari &amp; ≥ 16 project/bulan</p>
           </div>
           <button class="manage-designer-btn" id="manageDesignerBtn">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none"
-              stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="3" />
-              <path
-                d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-            </svg>
+            <i class="ri-settings-4-line"></i>
             Kelola Designer
           </button>
         </div>
@@ -303,7 +282,7 @@
           <div class="dashboard-panel workload-panel">
             <div class="panel-header">
               <div>
-                <h2 class="panel-title">👥 Antrean Kerja Aktif (Live Workload Queue)</h2>
+                <h2 class="panel-title"><i class="ri-stack-line section-title-icon"></i> Antrean Kerja Aktif (Live Workload Queue)</h2>
                 <p class="panel-subtitle">Daftar project aktif yang sedang dipegang desainer (Status: Progress)</p>
               </div>
               <span class="panel-badge badge-purple">Live Queue</span>
@@ -352,7 +331,7 @@
       <section class="workflow-section">
         <div class="section-header">
           <div>
-            <h2 class="section-title">🔄 Analisis Proses Workflow</h2>
+            <h2 class="section-title"><i class="ri-git-branch-line section-title-icon"></i> Analisis Proses Workflow</h2>
             <p class="section-subtitle">Rata-rata durasi (hari) setiap tahapan proses desain</p>
           </div>
         </div>
@@ -362,7 +341,7 @@
           <!-- AW Process -->
           <div class="workflow-group">
             <div class="workflow-group-title">
-              <span class="workflow-group-icon">🎨</span>
+              <span class="workflow-group-icon"><i class="ri-palette-line"></i></span>
               Proses Artwork (AW)
             </div>
             <div class="workflow-stages">
@@ -396,7 +375,7 @@
           <!-- Digital Process -->
           <div class="workflow-group">
             <div class="workflow-group-title">
-              <span class="workflow-group-icon">🖨️</span>
+              <span class="workflow-group-icon"><i class="ri-printer-line"></i></span>
               Proses Digital Proof
             </div>
             <div class="workflow-stages">
@@ -430,7 +409,7 @@
           <!-- Dummy Process -->
           <div class="workflow-group">
             <div class="workflow-group-title">
-              <span class="workflow-group-icon">📦</span>
+              <span class="workflow-group-icon"><i class="ri-box-3-line"></i></span>
               Proses Dummy
             </div>
             <div class="workflow-stages">
@@ -456,7 +435,7 @@
           <!-- Layout & CTP Process -->
           <div class="workflow-group">
             <div class="workflow-group-title">
-              <span class="workflow-group-icon">📐</span>
+              <span class="workflow-group-icon"><i class="ri-layout-masonry-line"></i></span>
               Layout, CTP & Review
             </div>
             <div class="workflow-stages">
@@ -501,7 +480,7 @@
       <section class="kanban-section">
         <div class="kanban-header">
           <div>
-            <h2 class="section-title">📌 Kanban Board</h2>
+            <h2 class="section-title"><i class="ri-kanban-view-2 section-title-icon"></i> Kanban Board</h2>
             <p class="section-subtitle">Tampilan task berdasarkan stage — klik card untuk edit</p>
           </div>
           <div class="kanban-controls">
@@ -519,7 +498,7 @@
       <section class="table-section">
         <div class="table-header">
           <div>
-            <div class="table-title">📋 Detail Data Project</div>
+            <div class="table-title"><i class="ri-file-list-3-line section-title-icon"></i> Detail Data Project</div>
             <div class="table-count" id="tableCount">Menampilkan 0 dari 0 data</div>
           </div>
           <div class="table-controls">
@@ -556,7 +535,7 @@
     <div class="designer-panel-overlay" id="designerPanelOverlay">
       <div class="designer-panel" id="designerPanel">
         <div class="designer-panel-header">
-          <h3>⚙️ Kelola Designer</h3>
+          <h3><i class="ri-settings-4-line"></i> Kelola Designer</h3>
           <p>Toggle untuk aktifkan/nonaktifkan designer dari perhitungan KPI</p>
           <button class="designer-panel-close" id="designerPanelClose">&times;</button>
         </div>
@@ -685,7 +664,7 @@
     <!-- Header -->
     <div class="ai-chat-header">
       <div class="ai-header-left">
-        <div class="ai-avatar">🤖</div>
+        <div class="ai-avatar"><i class="ri-robot-2-line"></i></div>
         <div>
           <div class="ai-header-name">KPI Assistant</div>
           <div class="ai-header-status" id="aiStatus">
@@ -695,15 +674,11 @@
       </div>
       <div class="ai-header-actions">
         <button class="ai-header-btn ai-pptx-btn" id="aiPptxBtn" title="Buat laporan PPTX dengan AI">
-          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 13V9"/><path d="M12 13V7"/><path d="M17 13v-2"/>
-          </svg>
+          <i class="ri-slideshow-3-line"></i>
           <span>PPTX</span>
         </button>
         <button class="ai-header-btn" id="aiClearBtn" title="Bersihkan chat">
-          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
-          </svg>
+          <i class="ri-delete-bin-6-line"></i>
         </button>
       </div>
     </div>
@@ -711,7 +686,7 @@
     <!-- Messages -->
     <div class="ai-chat-messages" id="aiChatMessages">
       <div class="ai-welcome">
-        <div class="ai-welcome-icon">✨</div>
+        <div class="ai-welcome-icon"><i class="ri-sparkling-2-line"></i></div>
         <div class="ai-welcome-text">Hai! Saya AI Assistant KPI Divisi Design (Ollama Local: qwen2.5:14b). Saya bisa membantu analisis data, temukan bottleneck, dan berikan saran efisiensi.</div>
       </div>
     </div>
@@ -720,12 +695,12 @@
     <div class="ai-quick-actions" id="aiQuickActions">
       <div class="ai-quick-label">Analisis cepat:</div>
       <div class="ai-quick-chips">
-        <button class="ai-quick-chip ai-quick-chip-pptx" id="aiPptxChip">📑 Buat laporan PPTX</button>
-        <button class="ai-quick-chip" data-prompt="Analisis KPI divisi design saat ini dan berikan summary performa keseluruhan">📊 Analisis KPI</button>
-        <button class="ai-quick-chip" data-prompt="Siapa designer yang paling memiliki beban kerja paling berat saat ini?">⚠️ Cek beban kerja</button>
-        <button class="ai-quick-chip" data-prompt="Berikan 3-5 rekomendasi konkret untuk meningkatkan efisiensi dan kecepatan kerja divisi design">💡 Saran efisiensi</button>
-        <button class="ai-quick-chip" data-prompt="Bandingkan performa antar designer berdasarkan kecepatan rata-rata dan jumlah project">👥 Bandingkan designer</button>
-        <button class="ai-quick-chip" data-prompt="Tahapan workflow mana yang paling lambat dan apa penyebab serta solusinya?">🔄 Analisis workflow</button>
+        <button class="ai-quick-chip ai-quick-chip-pptx" id="aiPptxChip"><i class="ri-slideshow-3-line"></i> Buat laporan PPTX</button>
+        <button class="ai-quick-chip" data-prompt="Analisis KPI divisi design saat ini dan berikan summary performa keseluruhan"><i class="ri-bar-chart-grouped-line"></i> Analisis KPI</button>
+        <button class="ai-quick-chip" data-prompt="Siapa designer yang paling memiliki beban kerja paling berat saat ini?"><i class="ri-alarm-warning-line"></i> Cek beban kerja</button>
+        <button class="ai-quick-chip" data-prompt="Berikan 3-5 rekomendasi konkret untuk meningkatkan efisiensi dan kecepatan kerja divisi design"><i class="ri-lightbulb-flash-line"></i> Saran efisiensi</button>
+        <button class="ai-quick-chip" data-prompt="Bandingkan performa antar designer berdasarkan kecepatan rata-rata dan jumlah project"><i class="ri-user-search-line"></i> Bandingkan designer</button>
+        <button class="ai-quick-chip" data-prompt="Tahapan workflow mana yang paling lambat dan apa penyebab serta solusinya?"><i class="ri-node-tree"></i> Analisis workflow</button>
       </div>
     </div>
 
@@ -733,9 +708,7 @@
     <div class="ai-chat-input-wrap">
       <textarea class="ai-chat-input" id="aiChatInput" placeholder="Tanya tentang KPI, performa designer, atau efisiensi kerja..." rows="1"></textarea>
       <button class="ai-send-btn" id="aiSendBtn" title="Kirim">
-        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-          <line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>
-        </svg>
+        <i class="ri-send-plane-2-fill"></i>
       </button>
     </div>
   </div>
@@ -744,7 +717,7 @@
   <div class="pptx-overlay" id="pptxOverlay">
     <div class="pptx-modal" role="dialog" aria-labelledby="pptxModalTitle">
       <div class="pptx-header">
-        <div class="pptx-header-icon">📑</div>
+        <div class="pptx-header-icon"><i class="ri-slideshow-3-line"></i></div>
         <div>
           <h3 id="pptxModalTitle">Buat Laporan PPTX dengan AI</h3>
           <p>Tentukan kriteria — AI akan menganalisis data dan menyusun presentasi lengkap dengan grafik.</p>
@@ -824,14 +797,14 @@
         <label class="pptx-check pptx-noai"><input type="checkbox" id="pptxUseAi" checked> Gunakan analisis AI (Ollama)</label>
         <div class="pptx-footer-actions">
           <button class="pptx-btn secondary" id="pptxCancel">Batal</button>
-          <button class="pptx-btn primary" id="pptxGenerate">✨ Generate PPTX</button>
+          <button class="pptx-btn primary" id="pptxGenerate"><i class="ri-sparkling-2-line"></i> Generate PPTX</button>
         </div>
       </div>
     </div>
   </div>
 
   <script src="supabase-config.js"></script>
-  <script src="app.js?v=28"></script>
+  <script src="app.js?v=29"></script>
 </body>
 
 </html>

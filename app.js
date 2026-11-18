@@ -38,8 +38,74 @@ function getDesignerColor(name) {
   return designerColors[name?.toLowerCase()] || defaultColor;
 }
 
+// ===== Theme Management (Light / Dark Glassmorphic) =====
+function getCurrentTheme() {
+  return document.documentElement.getAttribute('data-theme') || localStorage.getItem('kpi_theme') || 'light';
+}
+
+function getChartTheme() {
+  const isDark = getCurrentTheme() === 'dark';
+  return {
+    isDark,
+    textColor: isDark ? '#94a3b8' : '#475569',
+    headingColor: isDark ? '#f1f5f9' : '#0f172a',
+    gridColor: isDark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(15, 23, 42, 0.06)',
+    borderColor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.08)',
+    doughnutBorder: isDark ? 'rgba(10, 14, 26, 0.85)' : 'rgba(255, 255, 255, 0.9)',
+    tooltipBg: isDark ? 'rgba(17, 24, 39, 0.95)' : 'rgba(255, 255, 255, 0.96)',
+    tooltipTitle: isDark ? '#f1f5f9' : '#0f172a',
+    tooltipBody: isDark ? '#94a3b8' : '#334155',
+    tooltipBorder: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(148, 163, 184, 0.35)',
+  };
+}
+
+function applyChartThemeDefaults() {
+  if (typeof Chart === 'undefined') return;
+  const ct = getChartTheme();
+  Chart.defaults.color = ct.textColor;
+  Chart.defaults.borderColor = ct.borderColor;
+  Chart.defaults.font.family = "'Inter', sans-serif";
+}
+
+function updateThemeButtonUI(theme) {
+  const iconEl = document.getElementById('themeToggleIcon');
+  const labelEl = document.getElementById('themeToggleLabel');
+  if (iconEl) {
+    iconEl.className = theme === 'dark' ? 'ri-moon-clear-line' : 'ri-sun-line';
+  }
+  if (labelEl) {
+    labelEl.textContent = theme === 'dark' ? 'Dark' : 'Light';
+  }
+}
+
+function initThemeToggle() {
+  const savedTheme = localStorage.getItem('kpi_theme') || 'light';
+  document.documentElement.setAttribute('data-theme', savedTheme);
+  updateThemeButtonUI(savedTheme);
+  applyChartThemeDefaults();
+
+  const btn = document.getElementById('themeToggleBtn');
+  if (btn) {
+    btn.addEventListener('click', () => {
+      const nextTheme = getCurrentTheme() === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', nextTheme);
+      localStorage.setItem('kpi_theme', nextTheme);
+      updateThemeButtonUI(nextTheme);
+      applyChartThemeDefaults();
+      if (rawData && rawData.length > 0) {
+        updateSpeedPerDesignerChart(filteredData);
+        updateProjectPerDesignerChart(filteredData);
+        updateMonthlyTrendChart(filteredData);
+        updateProductTypeChart(filteredData);
+        updateWorkflowAnalysis(filteredData);
+      }
+    });
+  }
+}
+
 // ===== Initialization =====
 document.addEventListener('DOMContentLoaded', async () => {
+  initThemeToggle();
   // Load saved update timestamp & inactive designers
   loadUpdateTimestamp();
   loadInactiveDesigners();
@@ -77,13 +143,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         processAndRender(rawData);
         updateDataTimestamp(`Supabase Database (${rawData.length} records)`);
         updateDbStatus('connected');
-        console.log(`✅ Loaded ${rawData.length} records from Supabase`);
+        console.log(`[OK] Loaded ${rawData.length} records from Supabase`);
       } else {
-        console.log('ℹ️ Supabase table is empty, will try data.json fallback');
+        console.log('[INFO] Supabase table is empty, will try data.json fallback');
         updateDbStatus('connected');
       }
     } catch (e) {
-      console.warn('⚠️ Supabase load failed:', e.message);
+      console.warn('[WARN] Supabase load failed:', e.message);
       updateDbStatus('error');
     }
   } else {
@@ -106,7 +172,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       // Show sync button if Supabase is available but data came from JSON
       if (supabaseClient) {
         showSyncButton();
-        showToast('📂 Data dimuat dari file lokal. Klik "Sync ke DB" untuk migrasi ke database.', 'info');
+        showToast('Data dimuat dari file lokal. Klik "Sync ke DB" untuk migrasi ke database.', 'info');
       }
     } catch (e) {
       console.error('Error loading data:', e);
@@ -276,7 +342,7 @@ function setupEventListeners() {
       });
       applyFilters();
       const modeText = skipReview ? 'Hanya CTP (tanpa Review)' : 'CTP + Review fallback';
-      showToast(`⚡ Mode perhitungan: ${modeText}`, 'info');
+      showToast(`Mode perhitungan: ${modeText}`, 'info');
     });
   }
 
@@ -427,21 +493,21 @@ function parseExcelFile(file) {
       // Upload to Supabase if available
       if (supabaseClient) {
         try {
-          showToast(`⏳ Menyimpan ${rawData.length} data ke database...`, 'info');
+          showToast(`Menyimpan ${rawData.length} data ke database...`, 'info');
           await uploadToSupabase(rawData);
           dataSource = 'supabase';
           updateDataTimestamp(file.name);
           updateDbStatus('connected');
           hideSyncButton();
-          showToast(`✅ ${rawData.length} data dari ${file.name} berhasil disimpan ke database`, 'success');
+          showToast(`${rawData.length} data dari ${file.name} berhasil disimpan ke database`, 'success');
         } catch (dbErr) {
           console.error('Supabase upload error:', dbErr);
           updateDataTimestamp(file.name);
-          showToast(`✅ ${rawData.length} data dimuat lokal dari ${file.name}. ⚠️ Gagal sync ke database: ${dbErr.message}`, 'warning');
+          showToast(`${rawData.length} data dimuat lokal dari ${file.name}. Gagal sync ke database: ${dbErr.message}`, 'warning');
         }
       } else {
         updateDataTimestamp(file.name);
-        showToast(`✅ Berhasil memuat ${rawData.length} data dari ${file.name}`, 'success');
+        showToast(`Berhasil memuat ${rawData.length} data dari ${file.name}`, 'success');
       }
     } catch (err) {
       console.error('Parse error:', err);
@@ -675,13 +741,12 @@ function updateCharts(data) {
 }
 
 // Chart.js global config
-Chart.defaults.color = '#94a3b8';
-Chart.defaults.borderColor = 'rgba(255,255,255,0.05)';
-Chart.defaults.font.family = "'Inter', sans-serif";
+applyChartThemeDefaults();
 
 function updateSpeedPerDesignerChart(data) {
   const ctx = document.getElementById('chartSpeedDesigner');
   if (charts.speedDesigner) charts.speedDesigner.destroy();
+  const ct = getChartTheme();
 
   // Group by designer
   const groups = {};
@@ -720,10 +785,10 @@ function updateSpeedPerDesignerChart(data) {
       plugins: {
         legend: { display: false },
         tooltip: {
-          backgroundColor: 'rgba(17, 24, 39, 0.95)',
-          titleColor: '#f1f5f9',
-          bodyColor: '#94a3b8',
-          borderColor: 'rgba(255,255,255,0.1)',
+          backgroundColor: ct.tooltipBg,
+          titleColor: ct.tooltipTitle,
+          bodyColor: ct.tooltipBody,
+          borderColor: ct.tooltipBorder,
           borderWidth: 1,
           padding: 12,
           cornerRadius: 8,
@@ -739,12 +804,13 @@ function updateSpeedPerDesignerChart(data) {
       scales: {
         x: {
           grid: { display: false },
-          ticks: { font: { weight: 600, size: 12 } }
+          ticks: { color: ct.textColor, font: { weight: 600, size: 12 } }
         },
         y: {
           beginAtZero: true,
-          grid: { color: 'rgba(255,255,255,0.03)' },
+          grid: { color: ct.gridColor },
           ticks: {
+            color: ct.textColor,
             callback: (v) => v + ' hari',
             font: { size: 11 }
           }
@@ -757,6 +823,7 @@ function updateSpeedPerDesignerChart(data) {
 function updateProjectPerDesignerChart(data) {
   const ctx = document.getElementById('chartProjectDesigner');
   if (charts.projectDesigner) charts.projectDesigner.destroy();
+  const ct = getChartTheme();
 
   const counts = {};
   data.forEach(r => {
@@ -776,7 +843,7 @@ function updateProjectPerDesignerChart(data) {
       datasets: [{
         data: values,
         backgroundColor: colors.map(c => c.bg),
-        borderColor: 'rgba(10, 14, 26, 0.8)',
+        borderColor: ct.doughnutBorder,
         borderWidth: 3,
         hoverBorderColor: colors.map(c => c.border),
         hoverOffset: 8,
@@ -794,14 +861,15 @@ function updateProjectPerDesignerChart(data) {
             padding: 16,
             usePointStyle: true,
             pointStyle: 'circle',
-            color: '#ffffff',
+            color: ct.headingColor,
             font: { size: 12, weight: 500 },
             generateLabels: function (chart) {
               const data = chart.data;
               return data.labels.map((label, i) => ({
                 text: `${label} (${data.datasets[0].data[i]})`,
                 fillStyle: data.datasets[0].backgroundColor[i],
-                fontColor: '#ffffff',
+                fontColor: ct.headingColor,
+                color: ct.headingColor,
                 strokeStyle: 'transparent',
                 lineWidth: 0,
                 pointStyle: 'circle',
@@ -811,10 +879,10 @@ function updateProjectPerDesignerChart(data) {
           }
         },
         tooltip: {
-          backgroundColor: 'rgba(17, 24, 39, 0.95)',
-          titleColor: '#f1f5f9',
-          bodyColor: '#94a3b8',
-          borderColor: 'rgba(255,255,255,0.1)',
+          backgroundColor: ct.tooltipBg,
+          titleColor: ct.tooltipTitle,
+          bodyColor: ct.tooltipBody,
+          borderColor: ct.tooltipBorder,
           borderWidth: 1,
           padding: 12,
           cornerRadius: 8,
@@ -834,6 +902,7 @@ function updateProjectPerDesignerChart(data) {
 function updateMonthlyTrendChart(data) {
   const ctx = document.getElementById('chartMonthlyTrend');
   if (charts.monthlyTrend) charts.monthlyTrend.destroy();
+  const ct = getChartTheme();
 
   // Group by month
   const monthlyProjects = {};
@@ -907,16 +976,17 @@ function updateMonthlyTrendChart(data) {
       plugins: {
         legend: {
           labels: {
+            color: ct.headingColor,
             padding: 20,
             usePointStyle: true,
             font: { size: 12, weight: 500 }
           }
         },
         tooltip: {
-          backgroundColor: 'rgba(17, 24, 39, 0.95)',
-          titleColor: '#f1f5f9',
-          bodyColor: '#94a3b8',
-          borderColor: 'rgba(255,255,255,0.1)',
+          backgroundColor: ct.tooltipBg,
+          titleColor: ct.tooltipTitle,
+          bodyColor: ct.tooltipBody,
+          borderColor: ct.tooltipBorder,
           borderWidth: 1,
           padding: 12,
           cornerRadius: 8,
@@ -925,13 +995,14 @@ function updateMonthlyTrendChart(data) {
       scales: {
         x: {
           grid: { display: false },
-          ticks: { font: { size: 11 } }
+          ticks: { color: ct.textColor, font: { size: 11 } }
         },
         y: {
           beginAtZero: true,
           position: 'left',
-          grid: { color: 'rgba(255,255,255,0.03)' },
+          grid: { color: ct.gridColor },
           ticks: {
+            color: ct.textColor,
             callback: (v) => v + ' prj',
             font: { size: 11 }
           },
@@ -947,6 +1018,7 @@ function updateMonthlyTrendChart(data) {
           position: 'right',
           grid: { drawOnChartArea: false },
           ticks: {
+            color: ct.textColor,
             callback: (v) => v + ' hr',
             font: { size: 11 }
           },
@@ -965,6 +1037,7 @@ function updateMonthlyTrendChart(data) {
 function updateProductTypeChart(data) {
   const ctx = document.getElementById('chartProductType');
   if (charts.productType) charts.productType.destroy();
+  const ct = getChartTheme();
 
   const counts = {};
   data.forEach(r => {
@@ -1003,10 +1076,10 @@ function updateProductTypeChart(data) {
       plugins: {
         legend: { display: false },
         tooltip: {
-          backgroundColor: 'rgba(17, 24, 39, 0.95)',
-          titleColor: '#f1f5f9',
-          bodyColor: '#94a3b8',
-          borderColor: 'rgba(255,255,255,0.1)',
+          backgroundColor: ct.tooltipBg,
+          titleColor: ct.tooltipTitle,
+          bodyColor: ct.tooltipBody,
+          borderColor: ct.tooltipBorder,
           borderWidth: 1,
           padding: 12,
           cornerRadius: 8,
@@ -1015,8 +1088,9 @@ function updateProductTypeChart(data) {
       scales: {
         x: {
           beginAtZero: true,
-          grid: { color: 'rgba(255,255,255,0.03)' },
+          grid: { color: ct.gridColor },
           ticks: {
+            color: ct.textColor,
             font: { size: 11 },
             callback: (v) => v + ' project'
           }
@@ -1024,6 +1098,7 @@ function updateProductTypeChart(data) {
         y: {
           grid: { display: false },
           ticks: {
+            color: ct.textColor,
             font: { size: 11, weight: 500 },
             autoSkip: false,
           }
@@ -1136,6 +1211,7 @@ function updateWorkflowAnalysis(data) {
   const ctx = document.getElementById('chartWorkflow');
   if (!ctx) return;
   if (charts.workflow) charts.workflow.destroy();
+  const ct = getChartTheme();
 
   const labels = [
     'File In -> AW',
@@ -1212,10 +1288,10 @@ function updateWorkflowAnalysis(data) {
       plugins: {
         legend: { display: false },
         tooltip: {
-          backgroundColor: 'rgba(17, 24, 39, 0.95)',
-          titleColor: '#f1f5f9',
-          bodyColor: '#94a3b8',
-          borderColor: 'rgba(255,255,255,0.1)',
+          backgroundColor: ct.tooltipBg,
+          titleColor: ct.tooltipTitle,
+          bodyColor: ct.tooltipBody,
+          borderColor: ct.tooltipBorder,
           borderWidth: 1,
           padding: 12,
           cornerRadius: 8,
@@ -1228,12 +1304,13 @@ function updateWorkflowAnalysis(data) {
       scales: {
         x: {
           grid: { display: false },
-          ticks: { font: { size: 10, weight: 600 }, autoSkip: false }
+          ticks: { color: ct.textColor, font: { size: 10, weight: 600 }, autoSkip: false }
         },
         y: {
           beginAtZero: true,
-          grid: { color: 'rgba(255,255,255,0.03)' },
+          grid: { color: ct.gridColor },
           ticks: {
+            color: ct.textColor,
             callback: (v) => v + ' hari',
             font: { size: 11 }
           }
@@ -1259,10 +1336,10 @@ function openWorkflowDetailModal(stageId, label, stats) {
   const avgColor = stats.avg <= 3 ? '#10b981' : stats.avg <= 7 ? '#f59e0b' : '#ef4444';
   document.getElementById('wfDetailStats').innerHTML = `
     <span class="wf-stat-badge" style="background:${avgColor}22;color:${avgColor};border-color:${avgColor}44">
-      ⏱ Avg: <strong>${stats.avg} hari</strong>
+      <i class="ri-timer-line"></i> Avg: <strong>${stats.avg} hari</strong>
     </span>
     <span class="wf-stat-badge">
-      📋 Total: <strong>${stats.count} data</strong>
+      <i class="ri-file-list-3-line"></i> Total: <strong>${stats.count} data</strong>
     </span>
   `;
 
@@ -1552,13 +1629,13 @@ function formatDate(iso) {
 
 function renderStatusBadge(status) {
   const map = {
-    'normal': { cls: 'status-normal', icon: '✓', text: 'Normal' },
-    'fast': { cls: 'status-fast', icon: '⚡', text: 'Cepat' },
-    'slow': { cls: 'status-slow', icon: '🐢', text: 'Lambat' },
-    'anomaly': { cls: 'status-anomaly', icon: '⚠️', text: 'Anomali' },
-    'bottleneck': { cls: 'status-bottleneck', icon: '🚨', text: 'Bottleneck' },
-    'progress': { cls: 'status-progress', icon: '🔄', text: 'Progress' },
-    'no-data': { cls: 'status-na', icon: '—', text: 'N/A' },
+    'normal': { cls: 'status-normal', icon: '<i class="ri-check-line"></i>', text: 'Normal' },
+    'fast': { cls: 'status-fast', icon: '<i class="ri-flashlight-fill"></i>', text: 'Cepat' },
+    'slow': { cls: 'status-slow', icon: '<i class="ri-time-line"></i>', text: 'Lambat' },
+    'anomaly': { cls: 'status-anomaly', icon: '<i class="ri-error-warning-line"></i>', text: 'Anomali' },
+    'bottleneck': { cls: 'status-bottleneck', icon: '<i class="ri-alarm-warning-fill"></i>', text: 'Bottleneck' },
+    'progress': { cls: 'status-progress', icon: '<i class="ri-loader-4-line"></i>', text: 'Progress' },
+    'no-data': { cls: 'status-na', icon: '<i class="ri-subtract-line"></i>', text: 'N/A' },
   };
   const s = map[status] || map['no-data'];
   return `<span class="status-badge ${s.cls}">${s.icon} ${s.text}</span>`;
@@ -1583,7 +1660,14 @@ function capitalize(str) {
 
 function showToast(message, type = 'success') {
   const toast = document.getElementById('toast');
-  toast.textContent = message;
+  const iconMap = {
+    'success': 'ri-checkbox-circle-line',
+    'error': 'ri-error-warning-line',
+    'warning': 'ri-alert-line',
+    'info': 'ri-information-line'
+  };
+  const iconCls = iconMap[type] || 'ri-information-line';
+  toast.innerHTML = `<i class="${iconCls}" style="font-size:1.15rem"></i> <span>${escHtml(message)}</span>`;
   toast.className = `toast ${type} show`;
   setTimeout(() => { toast.classList.remove('show'); }, 4000);
 }
@@ -1656,27 +1740,27 @@ function updateKPIScorecard(data) {
           </div>
         </div>
         <span class="scorecard-status-badge ${overallPass ? 'on-target' : 'off-target'}">
-          ${overallPass ? '✓ On Target' : '⚠ Off Target'}
+          ${overallPass ? '<i class="ri-check-line"></i> On Target' : '<i class="ri-alert-line"></i> Off Target'}
         </span>
       </div>
       <div class="scorecard-metrics">
         <div class="scorecard-metric">
-          <div class="metric-label">⚡ Kecepatan</div>
+          <div class="metric-label"><i class="ri-flashlight-line"></i> Kecepatan</div>
           <div class="metric-value ${speedPass ? 'pass' : 'fail'}">
             ${avgSpeed !== null ? avgSpeed + ' hari' : '— hari'}
           </div>
           <div class="metric-target">
-            <span class="target-icon">${speedPass ? '✅' : '❌'}</span>
+            <span class="target-icon" style="color:${speedPass ? 'var(--accent-emerald)' : 'var(--accent-red)'}">${speedPass ? '<i class="ri-checkbox-circle-fill"></i>' : '<i class="ri-close-circle-fill"></i>'}</span>
             Target: ≤ ${KPI_TARGETS.speedDays} hari
           </div>
         </div>
         <div class="scorecard-metric">
-          <div class="metric-label">📊 Project/Bulan</div>
+          <div class="metric-label"><i class="ri-bar-chart-2-line"></i> Project/Bulan</div>
           <div class="metric-value ${projectPass ? 'pass' : 'fail'}">
             ${projectsPerMonth} prj
           </div>
           <div class="metric-target">
-            <span class="target-icon">${projectPass ? '✅' : '❌'}</span>
+            <span class="target-icon" style="color:${projectPass ? 'var(--accent-emerald)' : 'var(--accent-red)'}">${projectPass ? '<i class="ri-checkbox-circle-fill"></i>' : '<i class="ri-close-circle-fill"></i>'}</span>
             Target: ≥ ${KPI_TARGETS.projectsPerMonth} prj/bln
           </div>
         </div>
@@ -1835,12 +1919,12 @@ function exportToExcel() {
         'Total Project': records.length,
         'Rata-rata Kecepatan (hari)': avgSpeed !== null ? avgSpeed : '-',
         'Target Kecepatan (hari)': '≤ ' + KPI_TARGETS.speedDays,
-        'Status Kecepatan': speedPass ? '✓ On Target' : '✗ Off Target',
+        'Status Kecepatan': speedPass ? 'On Target' : 'Off Target',
         'Project/Bulan': projectsPerMonth,
         'Target Project/Bulan': '≥ ' + KPI_TARGETS.projectsPerMonth,
-        'Status Project': projectPass ? '✓ On Target' : '✗ Off Target',
+        'Status Project': projectPass ? 'On Target' : 'Off Target',
         'Bulan Aktif': activeMonths,
-        'Overall Status': (speedPass && projectPass) ? '✓ ON TARGET' : '⚠ OFF TARGET',
+        'Overall Status': (speedPass && projectPass) ? 'ON TARGET' : 'OFF TARGET',
         'Project Cepat (≤3 hari)': records.filter(r => r.speedStatus === 'fast').length,
         'Project Lambat (>14 hari)': records.filter(r => r.speedStatus === 'slow').length,
         'Anomali': records.filter(r => r.speedStatus === 'anomaly').length,
@@ -1940,7 +2024,7 @@ function exportToExcel() {
     const blob = new Blob([wbOut], { type: 'application/octet-stream' });
     saveAs(blob, filename);
 
-    showToast(`✅ Export berhasil! File: ${filename}`, 'success');
+    showToast(`Export berhasil! File: ${filename}`, 'success');
   } catch (err) {
     console.error('Export error:', err);
     showToast('Gagal export data. Silakan coba lagi.', 'error');
@@ -2192,7 +2276,7 @@ async function uploadToSupabase(records) {
       .insert(batch);
 
     if (error) throw error;
-    console.log(`✅ Batch ${Math.floor(i / batchSize) + 1}/${Math.ceil(dbRecords.length / batchSize)} inserted`);
+    console.log(`[OK] Batch ${Math.floor(i / batchSize) + 1}/${Math.ceil(dbRecords.length / batchSize)} inserted`);
   }
 
   return dbRecords.length;
@@ -2201,12 +2285,12 @@ async function uploadToSupabase(records) {
 // Migrate data.json data to Supabase
 async function migrateToSupabase() {
   if (!supabaseClient) {
-    showToast('❌ Supabase belum terhubung. Periksa konfigurasi.', 'error');
+    showToast('Supabase belum terhubung. Periksa konfigurasi.', 'error');
     return;
   }
 
   if (rawData.length === 0) {
-    showToast('⚠️ Tidak ada data untuk dimigrasi.', 'warning');
+    showToast('Tidak ada data untuk dimigrasi.', 'warning');
     return;
   }
 
@@ -2214,27 +2298,23 @@ async function migrateToSupabase() {
   const originalText = syncBtn.innerHTML;
   syncBtn.disabled = true;
   syncBtn.innerHTML = `
-    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
-      stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="spin-icon">
-      <polyline points="23 4 23 10 17 10" />
-      <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
-    </svg>
+    <i class="ri-loader-4-line ri-spin"></i>
     Menyinkronkan...
   `;
 
   try {
-    showToast(`⏳ Migrasi ${rawData.length} data ke database...`, 'info');
+    showToast(`Migrasi ${rawData.length} data ke database...`, 'info');
     const count = await uploadToSupabase(rawData);
     dataSource = 'supabase';
     updateDbStatus('connected');
     updateDataTimestamp(`Supabase Database (migrasi ${count} records)`);
     hideSyncButton();
-    showToast(`✅ Berhasil migrasi ${count} data ke Supabase Database!`, 'success');
+    showToast(`Berhasil migrasi ${count} data ke Supabase Database!`, 'success');
   } catch (err) {
     console.error('Migration error:', err);
     syncBtn.disabled = false;
     syncBtn.innerHTML = originalText;
-    showToast(`❌ Gagal migrasi: ${err.message}`, 'error');
+    showToast(`Gagal migrasi: ${err.message}`, 'error');
   }
 }
 
@@ -2249,19 +2329,19 @@ function updateDbStatus(status) {
   switch (status) {
     case 'connected':
       dot.classList.add('connected');
-      text.textContent = '● Supabase Terhubung';
+      text.textContent = 'Supabase Terhubung';
       break;
     case 'connecting':
       dot.classList.add('connecting');
-      text.textContent = '◌ Menghubungkan...';
+      text.textContent = 'Menghubungkan...';
       break;
     case 'error':
       dot.classList.add('error');
-      text.textContent = '● Koneksi Gagal';
+      text.textContent = 'Koneksi Gagal';
       break;
     case 'disconnected':
       dot.classList.add('disconnected');
-      text.textContent = '● Offline (lokal)';
+      text.textContent = 'Offline (lokal)';
       break;
   }
 }
@@ -2369,7 +2449,7 @@ function openWorkflowDrilldown(stage, records) {
   const minDur = durations.length > 0 ? Math.min(...durations) : 0;
   const maxDur = durations.length > 0 ? Math.max(...durations) : 0;
 
-  titleEl.innerHTML = `<span>📋 Detail Project: <strong>${escHtml(label)}</strong></span>`;
+  titleEl.innerHTML = `<span><i class="ri-file-list-3-line" style="color:var(--accent-cyan)"></i> Detail Project: <strong>${escHtml(label)}</strong></span>`;
   subtitleEl.textContent = `${stageRecords.length} project • Rata-rata durasi: ${avg} hari`;
 
   if (statsEl) {
@@ -2401,7 +2481,7 @@ function openWorkflowDrilldown(stage, records) {
     if (filtered.length === 0) {
       bodyEl.innerHTML = `
         <div style="text-align: center; padding: 48px 20px; color: var(--text-muted);">
-          🔍 Tidak ada project yang cocok dengan pencarian "<strong>${escHtml(searchQuery)}</strong>".
+          <i class="ri-search-line"></i> Tidak ada project yang cocok dengan pencarian "<strong>${escHtml(searchQuery)}</strong>".
         </div>
       `;
       return;
@@ -2538,22 +2618,22 @@ function openDesignerDetail(designerName) {
         <div class="dd-stat-sub">Target: ≤ ${KPI_TARGETS.speedDays} hari</div>
       </div>
       <div class="dd-stat-card" data-status="fast" onclick="handleDesignerStatCardClick('fast')" role="button" tabindex="0" title="Klik untuk filter project Cepat (≤ 3 hari)">
-        <div class="dd-stat-label">⚡ Cepat</div>
+        <div class="dd-stat-label"><i class="ri-flashlight-fill"></i> Cepat</div>
         <div class="dd-stat-value cyan">${fastCount}</div>
         <div class="dd-stat-sub">≤ 3 hari</div>
       </div>
       <div class="dd-stat-card" data-status="normal" onclick="handleDesignerStatCardClick('normal')" role="button" tabindex="0" title="Klik untuk filter project Normal (4–14 hari)">
-        <div class="dd-stat-label">✓ Normal</div>
+        <div class="dd-stat-label"><i class="ri-check-line"></i> Normal</div>
         <div class="dd-stat-value emerald">${normalCount}</div>
         <div class="dd-stat-sub">4–14 hari</div>
       </div>
       <div class="dd-stat-card" data-status="slow" onclick="handleDesignerStatCardClick('slow')" role="button" tabindex="0" title="Klik untuk filter project Lambat (> 14 hari)">
-        <div class="dd-stat-label">🐢 Lambat</div>
+        <div class="dd-stat-label"><i class="ri-time-line"></i> Lambat</div>
         <div class="dd-stat-value amber">${slowCount}</div>
         <div class="dd-stat-sub">> 14 hari</div>
       </div>
       <div class="dd-stat-card" data-status="bottleneck" onclick="handleDesignerStatCardClick('bottleneck')" role="button" tabindex="0" title="Klik untuk filter project Bottleneck (> 7 hari)">
-        <div class="dd-stat-label">🚨 Bottleneck</div>
+        <div class="dd-stat-label"><i class="ri-alarm-warning-fill"></i> Bottleneck</div>
         <div class="dd-stat-value red">${bottleneckCount}</div>
         <div class="dd-stat-sub">Stuck > 7 hari</div>
       </div>
@@ -2575,7 +2655,7 @@ function openDesignerDetail(designerName) {
   // All workflow groups
   const wfGroups = [
     {
-      title: '🎨 Proses Artwork (AW)',
+      title: '<i class="ri-palette-line" style="color:var(--accent-cyan)"></i> Proses Artwork (AW)',
       stages: [
         { id: 'stage_fileIn_progressAW', label: 'File In → Progress AW', startKey: 'fileIn', endKey: 'progressAW', ...getDesignerStageStats('fileIn', 'progressAW') },
         { id: 'stage_progressAW_sendAWkeCust', label: 'Progress AW → Send AW', startKey: 'progressAW', endKey: 'sendAWkeCust', ...getDesignerStageStats('progressAW', 'sendAWkeCust') },
@@ -2584,7 +2664,7 @@ function openDesignerDetail(designerName) {
       ]
     },
     {
-      title: '🖨️ Proses Digital Proof',
+      title: '<i class="ri-printer-line" style="color:var(--accent-cyan)"></i> Proses Digital Proof',
       stages: [
         { id: 'stage_sendKeDigitalPrint_receiveDigital', label: 'Send Digital → Receive', startKey: 'sendKeDigitalPrint', endKey: 'receiveDigital', ...getDesignerStageStats('sendKeDigitalPrint', 'receiveDigital') },
         { id: 'stage_receiveDigital_sendDigitalKeCust', label: 'Receive → Send ke Cust', startKey: 'receiveDigital', endKey: 'sendDigitalKeCust', ...getDesignerStageStats('receiveDigital', 'sendDigitalKeCust') },
@@ -2593,7 +2673,7 @@ function openDesignerDetail(designerName) {
       ]
     },
     {
-      title: '📦 Proses Dummy',
+      title: '<i class="ri-box-3-line" style="color:var(--accent-cyan)"></i> Proses Dummy',
       stages: [
         { id: 'stage_progressDummy_sendDummy', label: 'Progress → Send Dummy', startKey: 'progressDummy', endKey: 'sendDummy', ...getDesignerStageStats('progressDummy', 'sendDummy') },
         { id: 'stage_sendDummy_accDummyDariCust', label: 'Send Dummy → ACC Cust', startKey: 'sendDummy', endKey: 'accDummyDariCust', ...getDesignerStageStats('sendDummy', 'accDummyDariCust') },
@@ -2601,7 +2681,7 @@ function openDesignerDetail(designerName) {
       ]
     },
     {
-      title: '📐 Layout, CTP & Review',
+      title: '<i class="ri-layout-masonry-line" style="color:var(--accent-cyan)"></i> Layout, CTP & Review',
       stages: [
         { id: 'stage_progressLayout_review', label: 'Layout → Review', startKey: 'progressLayout', endKey: 'review', ...getDesignerStageStats('progressLayout', 'review') },
         { id: 'stage_review_lemparFileKeCTP', label: 'Review → Lempar CTP', startKey: 'review', endKey: 'lemparFileKeCTP', ...getDesignerStageStats('review', 'lemparFileKeCTP') },
@@ -2652,8 +2732,8 @@ function openDesignerDetail(designerName) {
     workflowHTML = `
       <div class="dd-workflow-section">
         <div class="dd-workflow-title">
-          <span>🔄 Rata-rata Durasi Workflow</span>
-          <span class="dd-workflow-hint">💡 Klik salah satu stage untuk melihat detail projectnya</span>
+          <span><i class="ri-git-branch-line" style="color:var(--accent-cyan)"></i> Rata-rata Durasi Workflow</span>
+          <span class="dd-workflow-hint"><i class="ri-lightbulb-line"></i> Klik salah satu stage untuk melihat detail projectnya</span>
         </div>
         <div class="dd-wf-groups-grid">
           ${groupsHTML}
@@ -2750,7 +2830,7 @@ function openDesignerDetail(designerName) {
     const emptyRow = `
       <tr>
         <td colspan="25" style="text-align: center; padding: 36px 20px; color: var(--text-muted);">
-          🔍 Tidak ada data project yang sesuai filter.
+          <i class="ri-search-line"></i> Tidak ada data project yang sesuai filter.
         </td>
       </tr>
     `;
@@ -2761,11 +2841,11 @@ function openDesignerDetail(designerName) {
     tableSection.innerHTML = `
       <div class="dd-table-header">
         <div class="dd-table-header-left">
-          <div class="dd-table-title">📋 Daftar Project</div>
+          <div class="dd-table-title"><i class="ri-file-list-3-line" style="color:var(--accent-cyan)"></i> Daftar Project</div>
           ${currentFilter ? `
             <div class="dd-active-filter-badge">
-              <span>🔍 Filter: <strong>${escHtml(currentFilter.label)}</strong> (${displayRecords.length} data)</span>
-              <button class="dd-reset-filter-btn" id="ddResetFilterBtn" title="Tampilkan semua project">✕ Tampilkan Semua (${totalProjects})</button>
+              <span><i class="ri-filter-3-line"></i> Filter: <strong>${escHtml(currentFilter.label)}</strong> (${displayRecords.length} data)</span>
+              <button class="dd-reset-filter-btn" id="ddResetFilterBtn" title="Tampilkan semua project"><i class="ri-close-line"></i> Tampilkan Semua (${totalProjects})</button>
             </div>
           ` : `
             <div class="dd-table-count">${displayRecords.length} project</div>
@@ -2887,10 +2967,10 @@ function openDesignerDetail(designerName) {
       currentFilter = null;
     } else {
       const labels = {
-        fast: '⚡ Cepat (≤ 3 hari)',
-        normal: '✓ Normal (4–14 hari)',
-        slow: '🐢 Lambat (> 14 hari)',
-        bottleneck: '🚨 Bottleneck (Stuck > 7 hari)'
+        fast: 'Cepat (≤ 3 hari)',
+        normal: 'Normal (4–14 hari)',
+        slow: 'Lambat (> 14 hari)',
+        bottleneck: 'Bottleneck (Stuck > 7 hari)'
       };
       currentFilter = {
         type: 'status',
@@ -2956,25 +3036,25 @@ async function syncFromOdoo() {
       if (supabaseClient) {
         try {
           if (label) label.textContent = 'Updating Supabase...';
-          showToast(`⏳ Mengosongkan Supabase & mengimpor ${rawData.length} data baru dari Odoo...`, 'info');
+          showToast(`Mengosongkan Supabase & mengimpor ${rawData.length} data baru dari Odoo...`, 'info');
           const importedCount = await uploadToSupabase(rawData);
           dataSource = 'supabase';
           updateDbStatus('connected');
           hideSyncButton();
           updateDataTimestamp(`Supabase Database (Sync Odoo ${importedCount} records) — ${now}`);
-          showToast(`✅ Berhasil sync Odoo & mengimpor ${importedCount} data ke Supabase Database!`, 'success');
+          showToast(`Berhasil sync Odoo & mengimpor ${importedCount} data ke Supabase Database!`, 'success');
         } catch (dbErr) {
           console.error('Supabase update error after Odoo sync:', dbErr);
           dataSource = 'json';
           updateDbStatus('disconnected');
           showSyncButton();
           updateDataTimestamp(`Odoo Sync (${result.total} records) — ${now}`);
-          showToast(`⚠️ Sync Odoo berhasil, tapi gagal update Supabase: ${dbErr.message}`, 'warning');
+          showToast(`Sync Odoo berhasil, tapi gagal update Supabase: ${dbErr.message}`, 'warning');
         }
       } else {
         dataSource = 'json';
         updateDataTimestamp(`Odoo Sync (${result.total} records — ${result.active} aktif, ${result.archived} arsip) — ${now}`);
-        showToast(`✅ Berhasil sync ${result.total} task dari Odoo`, 'success');
+        showToast(`Berhasil sync ${result.total} task dari Odoo`, 'success');
       }
 
       processAndRender(rawData);
@@ -2983,7 +3063,7 @@ async function syncFromOdoo() {
     }
   } catch (e) {
     console.error('Odoo sync error:', e);
-    showToast(`❌ Gagal sync dari Odoo: ${e.message}`, 'error');
+    showToast(`Gagal sync dari Odoo: ${e.message}`, 'error');
   } finally {
     btn.classList.remove('syncing');
     if (spinner) spinner.style.display = 'none';
@@ -3232,7 +3312,7 @@ function openTaskEditModal(taskIndex) {
   body.innerHTML = `
     <!-- Task Info (read-only) -->
     <div class="edit-section">
-      <div class="edit-section-title">📋 Informasi Task</div>
+      <div class="edit-section-title"><i class="ri-file-info-line"></i> Informasi Task</div>
       <div class="edit-info-grid">
         <div class="edit-info-item">
           <div class="edit-info-label">Title</div>
@@ -3263,7 +3343,7 @@ function openTaskEditModal(taskIndex) {
 
     <!-- Editable Fields -->
     <div class="edit-section">
-      <div class="edit-section-title">✏️ Edit Field</div>
+      <div class="edit-section-title"><i class="ri-edit-box-line"></i> Edit Field</div>
       <div class="edit-field-group">
         <label class="edit-field-label">Stage</label>
         <select class="edit-field-select" id="editStage">
@@ -3280,7 +3360,7 @@ function openTaskEditModal(taskIndex) {
 
     <!-- Timestamps -->
     <div class="edit-section">
-      <div class="edit-section-title">🕐 Workflow Timestamps</div>
+      <div class="edit-section-title"><i class="ri-history-line"></i> Workflow Timestamps</div>
       <div class="edit-timestamps-grid">
         ${timestampsHtml}
       </div>
@@ -3300,7 +3380,7 @@ async function saveTaskToOdoo() {
   if (editingTaskIndex === null) return;
   const task = rawData[editingTaskIndex];
   if (!task || !task.odooId) {
-    showToast('❌ Task ini tidak memiliki Odoo ID. Sync data dulu.', 'error');
+    showToast('Task ini tidak memiliki Odoo ID. Sync data dulu.', 'error');
     return;
   }
 
@@ -3409,22 +3489,15 @@ async function saveTaskToOdoo() {
     // Re-render
     applyFilters();
 
-    showToast(`✅ Task berhasil disimpan ke Odoo${tsUpdated > 0 ? ` (${tsUpdated} timestamp diupdate)` : ''}`, 'success');
+    showToast(`Task berhasil disimpan ke Odoo${tsUpdated > 0 ? ` (${tsUpdated} timestamp diupdate)` : ''}`, 'success');
     closeTaskEditModal();
 
   } catch (e) {
     console.error('Save to Odoo error:', e);
-    showToast(`❌ Gagal menyimpan: ${e.message}`, 'error');
+    showToast(`Gagal menyimpan: ${e.message}`, 'error');
   } finally {
     saveBtn.disabled = false;
-    saveBtn.innerHTML = `
-      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none"
-        stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1-2-2h11l5 5v11a2 2 0 0 1-2 2z" />
-        <polyline points="17 21 17 13 7 13 7 21" />
-        <polyline points="7 3 7 8 15 8" />
-      </svg>
-      Simpan ke Odoo`;
+    saveBtn.innerHTML = `<i class="ri-save-3-line"></i> Simpan ke Odoo`;
   }
 }
 function getAvailableStages() {
@@ -3623,7 +3696,7 @@ function renderAiMessage(role, text, isTyping = false) {
 
     div.innerHTML = `
       <div class="ai-msg-bubble">
-        ${role === 'assistant' ? '<div class="ai-msg-avatar">🤖</div>' : ''}
+        ${role === 'assistant' ? '<div class="ai-msg-avatar"><i class="ri-robot-2-line"></i></div>' : ''}
         <div class="ai-msg-text"><p>${formattedText}</p></div>
       </div>`;
   }
@@ -3636,14 +3709,23 @@ function renderAiMessage(role, text, isTyping = false) {
 // Direct local Ollama API fallback
 async function callOllamaDirectly(message, context, history = []) {
   const ollamaUrl = 'http://192.168.1.9:11434/api/chat';
-  const systemPrompt = `Kamu adalah AI Assistant KPI untuk Divisi Design di sebuah perusahaan percetakan.
-Tugas kamu:
-1. Menganalisis data KPI (kecepatan kerja, beban kerja designer)
-2. Mengidentifikasi masalah dalam alur kerja (workflow)
-3. Memberikan rekomendasi konkret dan actionable untuk meningkatkan efisiensi
-4. Menjawab pertanyaan spesifik tentang performa designer atau tahapan produksi
+  const systemPrompt = `Kamu adalah AI Assistant KPI untuk Divisi Design & Layout Prepress (Pra-CTP).
+Tugas:
+1. Menganalisis data KPI (kecepatan kerja, beban kerja designer, lead time)
+2. Mengidentifikasi kendala dalam alur kerja (workflow)
+3. Memberikan rekomendasi konkret sesuai SOP resmi divisi (Versi 2.0)
+4. Menjawab pertanyaan tentang performa atau tahapan produksi
 
-Gunakan bahasa Indonesia yang natural dan profesional. Jawaban singkat tapi informatif (max 300 kata per jawaban).`;
+Panduan Jawaban:
+- Bahasa Indonesia natural, profesional, ringkas (maks 300 kata)
+- Berdasarkan data aktual & standar SOP Divisi Desain
+
+Konteks SOP:
+- Ruang Lingkup: File In (Hari ke-0) s/d Lempar File ke CTP
+- 7 Tahapan: File In -> AW -> ACC AW -> ACC Dummy/Digital -> Layout -> Review (QC) -> Lempar CTP
+- 6 Jalur: Jalur A (Standar SLA <=12 hari), Jalur B (Tanpa Dummy), Jalur C (Minta Digital Dulu), Jalur D (Langsung Layout 1-3 hari), Jalur E (Re-Layout 1-3 hari), Jalur F (Manual vs S&R)
+- Target SLA Rata-rata: <= 12 Hari Kerja (Hold time >5 hari dari klien dieksklusi)
+- Zero Reject dari Divisi CTP`;
 
   const ctxParts = [];
   if (context.totalTasks !== undefined) ctxParts.push(`Total task aktif: ${context.totalTasks}`);
@@ -3761,11 +3843,11 @@ async function sendAiMessage(message) {
       renderAiMessage('assistant', data.reply);
       aiMessageHistory.push({ role: 'assistant', text: data.reply });
     } else {
-      renderAiMessage('assistant', `❌ Gagal mendapatkan respons: ${data.error || 'Unknown error'}`);
+      renderAiMessage('assistant', `Gagal mendapatkan respons: ${data.error || 'Unknown error'}`);
     }
   } catch (err) {
     typingEl.remove();
-    renderAiMessage('assistant', `❌ Gagal menghubungi AI Assistant (Ollama): ${err.message}`);
+    renderAiMessage('assistant', `Gagal menghubungi AI Assistant (Ollama): ${err.message}`);
   } finally {
     aiIsLoading = false;
     updateAiStatus('ready');
@@ -3787,7 +3869,7 @@ function clearAiChat() {
   const messages = document.getElementById('aiChatMessages');
   messages.innerHTML = `
     <div class="ai-welcome">
-      <div class="ai-welcome-icon">✨</div>
+      <div class="ai-welcome-icon"><i class="ri-sparkling-2-line"></i></div>
       <div class="ai-welcome-text">Chat dibersihkan. Ada yang bisa saya bantu?</div>
     </div>`;
   const qa = document.getElementById('aiQuickActions');
@@ -3915,7 +3997,7 @@ function openPptxModal() {
   const generateBtn = document.getElementById('pptxGenerate');
   if (generateBtn) {
     generateBtn.disabled = false;
-    generateBtn.textContent = '✨ Generate PPTX';
+    generateBtn.innerHTML = '<i class="ri-sparkling-2-line"></i> Generate PPTX';
   }
 
   updatePptxPreview();
@@ -4042,7 +4124,7 @@ function updatePptxPreview() {
   const slideEstimate = 2 + criteria.sections.length;
 
   preview.innerHTML = `
-    <div>🎯 <strong>${matched.length}</strong> dari <strong>${total}</strong> project memenuhi kriteria ini (${periodText} • ${designerText}).</div>
+    <div><i class="ri-focus-3-line" style="color:var(--accent-cyan)"></i> <strong>${matched.length}</strong> dari <strong>${total}</strong> project memenuhi kriteria ini (${periodText} • ${designerText}).</div>
     <div style="margin-top: 4px; font-size: 0.73rem; opacity: 0.85;">Estimasi presentasi: <strong>${slideEstimate} slide</strong> (Format Widescreen 16:9, Dark Theme).</div>
   `;
 }
@@ -4569,31 +4651,31 @@ async function buildPptxPresentation(criteria, stats, insights) {
         { text: 'Rasio', options: { bold: true, fill: C.HEADER_BG, color: C.WHITE, fontSize: 8.5, align: 'center' } }
       ],
       [
-        { text: '🚀 Cepat (Fast)', options: { color: C.EMERALD, bold: true, fontSize: 8 } },
+        { text: 'Cepat (Fast)', options: { color: C.EMERALD, bold: true, fontSize: 8 } },
         { text: '≤ 3 Hari', options: { color: C.LIGHT, fontSize: 8 } },
         { text: `${stats.fastCount}`, options: { color: C.WHITE, align: 'center', fontSize: 8 } },
         { text: `${stats.total > 0 ? Math.round((stats.fastCount / stats.total) * 100) : 0}%`, options: { color: C.LIGHT, align: 'center', fontSize: 8 } }
       ],
       [
-        { text: '✅ Normal', options: { color: C.CYAN, bold: true, fontSize: 8 } },
+        { text: 'Normal', options: { color: C.CYAN, bold: true, fontSize: 8 } },
         { text: '4 - 14 Hari', options: { color: C.LIGHT, fontSize: 8 } },
         { text: `${stats.normalCount}`, options: { color: C.WHITE, align: 'center', fontSize: 8 } },
         { text: `${stats.total > 0 ? Math.round((stats.normalCount / stats.total) * 100) : 0}%`, options: { color: C.LIGHT, align: 'center', fontSize: 8 } }
       ],
       [
-        { text: '⚠️ Lambat', options: { color: C.RED, bold: true, fontSize: 8 } },
+        { text: 'Lambat', options: { color: C.RED, bold: true, fontSize: 8 } },
         { text: '> 14 Hari', options: { color: C.LIGHT, fontSize: 8 } },
         { text: `${stats.slowCount}`, options: { color: C.WHITE, align: 'center', fontSize: 8 } },
         { text: `${stats.total > 0 ? Math.round((stats.slowCount / stats.total) * 100) : 0}%`, options: { color: C.LIGHT, align: 'center', fontSize: 8 } }
       ],
       [
-        { text: '⛔ Bottleneck', options: { color: C.AMBER, bold: true, fontSize: 8 } },
+        { text: 'Bottleneck', options: { color: C.AMBER, bold: true, fontSize: 8 } },
         { text: 'Tertahan > 7 hr', options: { color: C.LIGHT, fontSize: 8 } },
         { text: `${stats.bottleneckCount}`, options: { color: C.WHITE, align: 'center', fontSize: 8 } },
         { text: `${stats.total > 0 ? Math.round((stats.bottleneckCount / stats.total) * 100) : 0}%`, options: { color: C.LIGHT, align: 'center', fontSize: 8 } }
       ],
       [
-        { text: '⏳ In Progress', options: { color: C.PURPLE, bold: true, fontSize: 8 } },
+        { text: 'In Progress', options: { color: C.PURPLE, bold: true, fontSize: 8 } },
         { text: 'Sedang berjalan', options: { color: C.LIGHT, fontSize: 8 } },
         { text: `${stats.progressCount}`, options: { color: C.WHITE, align: 'center', fontSize: 8 } },
         { text: `${stats.total > 0 ? Math.round((stats.progressCount / stats.total) * 100) : 0}%`, options: { color: C.LIGHT, align: 'center', fontSize: 8 } }
@@ -4896,25 +4978,25 @@ async function buildPptxPresentation(criteria, stats, insights) {
 
     const recPillars = [
       {
-        icon: '⚡',
+        icon: '01.',
         title: 'Optimasi Workflow Internal',
         color: C.AMBER,
         body: (insights.recommendations && insights.recommendations[0]) || 'Standarisasi checklist file masuk untuk memangkas waktu pengerjaan tahapan awal desain.'
       },
       {
-        icon: '💬',
+        icon: '02.',
         title: 'Manajemen SLA Customer',
         color: C.CYAN,
         body: (insights.recommendations && insights.recommendations[1]) || 'Terapkan SLA approval 48 jam dengan reminder otomatis kepada customer sebelum artwork dicetak.'
       },
       {
-        icon: '⚖️',
+        icon: '03.',
         title: 'Penyeimbangan Beban Kerja',
         color: C.EMERALD,
         body: (insights.recommendations && insights.recommendations[2]) || 'Rotasi penugasan berkala dan redistribusi project complex agar kapasitas tim terpakai maksimal.'
       },
       {
-        icon: '🎯',
+        icon: '04.',
         title: 'Monitoring KPI & Automasi',
         color: C.PURPLE,
         body: (insights.recommendations && insights.recommendations[3]) || 'Implementasikan evaluasi mingguan pada project macet dan integrasikan sinkronisasi Odoo otomatis.'
@@ -5004,7 +5086,7 @@ async function handleGeneratePptx() {
   try {
     if (generateBtn) {
       generateBtn.disabled = true;
-      generateBtn.textContent = '⏳ Memproses...';
+      generateBtn.innerHTML = '<i class="ri-loader-4-line ri-spin"></i> Memproses...';
     }
 
     const criteria = getPptxCriteria();
@@ -5019,7 +5101,7 @@ async function handleGeneratePptx() {
       if (progressEl) progressEl.hidden = true;
       if (generateBtn) {
         generateBtn.disabled = false;
-        generateBtn.textContent = '✨ Generate PPTX';
+        generateBtn.innerHTML = '<i class="ri-sparkling-2-line"></i> Generate PPTX';
       }
       return;
     }
@@ -5048,12 +5130,12 @@ async function handleGeneratePptx() {
     const designerInfo = criteria.designers.length > 0 ? criteria.designers.join(', ') : 'Semua Designer';
     const periodInfo = (criteria.dateFrom || criteria.dateTo) ? `${criteria.dateFrom || 'Awal'} s/d ${criteria.dateTo || 'Sekarang'}` : 'Semua Periode';
 
-    const completionMsg = `✅ **Laporan PPTX Berhasil Dibuat & Diunduh!**
+    const completionMsg = `**Laporan PPTX Berhasil Dibuat & Diunduh!**
 
-📄 **File:** \`${filename}\`
-🎯 **Judul:** ${criteria.title}
-📊 **Volume Data:** ${records.length} project (${periodInfo} • Designer: ${designerInfo})
-💡 **Rata-rata Durasi:** ${stats.avgSpeed} hari (${stats.onTargetPct}% on-target)
+- **File:** \`${filename}\`
+- **Judul:** ${criteria.title}
+- **Volume Data:** ${records.length} project (${periodInfo} • Designer: ${designerInfo})
+- **Rata-rata Durasi:** ${stats.avgSpeed} hari (${stats.onTargetPct}% on-target)
 
 Presentasi PowerPoint 16:9 siap dipresentasikan ke tim atau manajemen. Anda dapat membuka atau mengedit file tersebut kapan saja.`;
 
@@ -5071,7 +5153,7 @@ Presentasi PowerPoint 16:9 siap dipresentasikan ke tim atau manajemen. Anda dapa
   } finally {
     if (generateBtn) {
       generateBtn.disabled = false;
-      generateBtn.textContent = '✨ Generate PPTX';
+      generateBtn.innerHTML = '<i class="ri-sparkling-2-line"></i> Generate PPTX';
     }
     if (progressEl) progressEl.hidden = true;
   }

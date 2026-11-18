@@ -11,11 +11,11 @@ let supabaseClient = null;
 try {
   if (typeof supabase !== 'undefined' && supabase.createClient) {
     supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-    console.log('✅ Supabase client initialized');
+    console.log('[OK] Supabase client initialized');
   } else {
-    console.warn('⚠️ Supabase SDK not loaded, using fallback mode');
+    console.warn('[WARN] Supabase SDK not loaded, using fallback mode');
   }
 } catch (e) {
-  console.error('❌ Supabase initialization error:', e);
+  console.error('[ERR] Supabase initialization error:', e);
   supabaseClient = null;
 }
