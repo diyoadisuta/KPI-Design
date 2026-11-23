@@ -23,18 +23,51 @@ import io
 from datetime import datetime
 
 # Force UTF-8 output on Windows
-sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
-
-# ===== Configuration =====
-ODOO_URL = 'http://192.168.1.102:10014/jsonrpc'
-ODOO_DB = 'live8'
-ODOO_USER = 'dio'
-ODOO_API_KEY = 'fb9cc214a89d16ab2e9ccfc903fdee0bd6aa84fe'
-
-# Only fetch tasks from "All Project" (project_id = 4)
-PROJECT_ID = 4
+if sys.platform == 'win32':
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def load_env_file(env_path=None):
+    """Load environment variables from .env file."""
+    if env_path is None:
+        env_path = os.path.join(SCRIPT_DIR, '.env')
+    try:
+        from dotenv import load_dotenv
+        load_dotenv(env_path)
+        return
+    except ImportError:
+        pass
+
+    if not os.path.exists(env_path):
+        return
+
+    with open(env_path, 'r', encoding='utf-8') as f:
+        for raw_line in f:
+            line = raw_line.strip()
+            if not line or line.startswith('#') or '=' not in line:
+                continue
+            key, val = line.split('=', 1)
+            key = key.strip()
+            val = val.strip()
+            if len(val) >= 2 and ((val[0] == '"' and val[-1] == '"') or (val[0] == "'" and val[-1] == "'")):
+                val = val[1:-1]
+            if key and key not in os.environ:
+                os.environ[key] = val
+
+
+load_env_file()
+
+# ===== Configuration (loaded from .env) =====
+ODOO_URL = os.environ.get('ODOO_URL', '').strip()
+ODOO_DB = os.environ.get('ODOO_DB', '').strip()
+ODOO_USER = os.environ.get('ODOO_USER', '').strip()
+ODOO_API_KEY = os.environ.get('ODOO_API_KEY', '').strip()
+
+# Only fetch tasks from "All Project" (project_id = 4 by default)
+PROJECT_ID = int(os.environ.get('ODOO_PROJECT_ID', '4'))
+DATE_FROM_DEFAULT = os.environ.get('ODOO_DATE_FROM', '2026-01-02 00:00:00').strip()
 
 # ===== task.do ID -> data.json field name mapping =====
 DOJOB_FIELD_MAP = {
@@ -225,6 +258,10 @@ def main():
     print('=' * 60)
 
     # Step 1: Authenticate
+    if not ODOO_URL or not ODOO_DB or not ODOO_USER or not ODOO_API_KEY:
+        print('[ERROR] Konfigurasi Odoo belum lengkap di file .env (ODOO_URL, ODOO_DB, ODOO_USER, ODOO_API_KEY)!')
+        sys.exit(1)
+
     print('\n[AUTH] Authenticating with Odoo...')
     uid = json_rpc('common', 'authenticate', [ODOO_DB, ODOO_USER, ODOO_API_KEY, {}])
     if not uid:
@@ -233,8 +270,7 @@ def main():
     print('[OK] Authenticated as UID: {}'.format(uid))
 
     # Step 2: Fetch tasks from "All Project"
-    # Filter: active = true/false (include archived), created on >= 2026-01-02
-    DATE_FROM = '2026-01-02 00:00:00'
+    DATE_FROM = DATE_FROM_DEFAULT
     domain = [
         ['project_id', '=', PROJECT_ID],
         ['create_date', '>=', DATE_FROM],

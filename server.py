@@ -30,13 +30,50 @@ if sys.platform == 'win32':
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
     sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', errors='replace')
 
-# ===== Odoo Configuration =====
-ODOO_URL = 'http://192.168.1.102:10014/jsonrpc'
-ODOO_DB = 'live8'
-ODOO_USER = 'dio'
-ODOO_API_KEY = 'fb9cc214a89d16ab2e9ccfc903fdee0bd6aa84fe'
-PROJECT_ID = 4  # "All Project"
-DATE_FROM = '2026-01-02 00:00:00'
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def load_env_file(env_path=None):
+    """Load environment variables from .env file (uses python-dotenv if available, or built-in parser)."""
+    if env_path is None:
+        env_path = os.path.join(SCRIPT_DIR, '.env')
+    try:
+        from dotenv import load_dotenv
+        load_dotenv(env_path)
+        return
+    except ImportError:
+        pass
+
+    if not os.path.exists(env_path):
+        return
+
+    with open(env_path, 'r', encoding='utf-8') as f:
+        for raw_line in f:
+            line = raw_line.strip()
+            if not line or line.startswith('#') or '=' not in line:
+                continue
+            key, val = line.split('=', 1)
+            key = key.strip()
+            val = val.strip()
+            if len(val) >= 2 and ((val[0] == '"' and val[-1] == '"') or (val[0] == "'" and val[-1] == "'")):
+                val = val[1:-1]
+            if key and key not in os.environ:
+                os.environ[key] = val
+
+
+load_env_file()
+
+# ===== Odoo Configuration (loaded from .env) =====
+ODOO_URL = os.environ.get('ODOO_URL', '').strip()
+ODOO_DB = os.environ.get('ODOO_DB', '').strip()
+ODOO_USER = os.environ.get('ODOO_USER', '').strip()
+ODOO_API_KEY = os.environ.get('ODOO_API_KEY', '').strip()
+PROJECT_ID = int(os.environ.get('ODOO_PROJECT_ID', '4'))
+DATE_FROM = os.environ.get('ODOO_DATE_FROM', '2026-01-02 00:00:00').strip()
+
+# ===== Supabase Configuration (loaded from .env for frontend injection) =====
+SUPABASE_URL = os.environ.get('SUPABASE_URL', '').strip()
+SUPABASE_ANON_KEY = os.environ.get('SUPABASE_ANON_KEY', '').strip()
 
 # ===== Odoo Field Mappings =====
 DOJOB_FIELD_MAP = {
@@ -67,9 +104,10 @@ FIELD_TO_DOJOB_ID = {v: k for k, v in DOJOB_FIELD_MAP.items()}
 TAG_BARU = 26
 TAG_REPEAT = 25
 
-# ===== Local Ollama AI Configuration =====
-OLLAMA_BASE_URL = 'http://192.168.1.9:11434'
-OLLAMA_MODELS = ['qwen2.5:14b', 'gemma4:12b']
+# ===== Local Ollama AI Configuration (loaded from .env) =====
+OLLAMA_BASE_URL = os.environ.get('OLLAMA_BASE_URL', 'http://localhost:11434').strip().rstrip('/')
+_ollama_models_env = os.environ.get('OLLAMA_MODELS', 'qwen2.5:14b,gemma4:12b')
+OLLAMA_MODELS = [m.strip() for m in _ollama_models_env.split(',') if m.strip()]
 
 SYSTEM_PROMPT = """Kamu adalah AI Assistant KPI untuk Divisi Design & Layout Prepress (Pra-CTP) di sebuah perusahaan percetakan.
 Tugas kamu:
@@ -145,6 +183,8 @@ def json_rpc(service, method, args):
 def get_uid():
     """Authenticate and return UID (cached)."""
     global _odoo_uid
+    if not ODOO_URL or not ODOO_DB or not ODOO_USER or not ODOO_API_KEY:
+        raise Exception('Konfigurasi Odoo belum lengkap di file .env (ODOO_URL, ODOO_DB, ODOO_USER, ODOO_API_KEY)')
     if _odoo_uid is None:
         _odoo_uid = json_rpc('common', 'authenticate',
                              [ODOO_DB, ODOO_USER, ODOO_API_KEY, {}])
@@ -549,11 +589,77 @@ def handle_ai_report(body):
 
 
 # ===== HTTP Server =====
+BLOCKED_EXTENSIONS = ('.py', '.pyc', '.pyo', '.log', '.env', '.sql', '.sh', '.bat')
+
+
 class KPIHandler(SimpleHTTPRequestHandler):
-    """Custom handler with API routes + static file serving."""
+    """Custom handler with API routes, dynamic frontend config, and static file security."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=SCRIPT_DIR, **kwargs)
+
+    def _is_blocked_path(self, raw_path):
+        """Prevent HTTP access to .env, hidden dotfiles/folders (.git, etc.), and backend scripts."""
+        clean_path = raw_path.split('?', 1)[0].split('#', 1)[0]
+        parts = [p for p in clean_path.replace('\\', '/').split('/') if p]
+        for part in parts:
+            if part.startswith('.'):
+                return True
+        if parts:
+            filename = parts[-1].lower()
+            if filename.startswith('.env') or filename.endswith(BLOCKED_EXTENSIONS):
+                return True
+        return False
+
+    def _serve_supabase_config(self, head_only=False):
+        """Dynamically serve supabase-config.js using SUPABASE_URL and SUPABASE_ANON_KEY from .env."""
+        js_content = f"""/* ========================================
+   Supabase Configuration (Runtime Injected from .env)
+   KPI Dashboard — Divisi Design
+   ======================================== */
+
+const SUPABASE_URL = {json.dumps(SUPABASE_URL)};
+const SUPABASE_ANON_KEY = {json.dumps(SUPABASE_ANON_KEY)};
+
+let supabaseClient = null;
+try {{
+  if (SUPABASE_URL && SUPABASE_ANON_KEY && typeof supabase !== 'undefined' && supabase.createClient) {{
+    supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    console.log('[OK] Supabase client initialized');
+  }} else {{
+    console.warn('[WARN] Supabase configuration empty or SDK not loaded, using fallback mode');
+  }}
+}} catch (e) {{
+  console.error('[ERR] Supabase initialization error:', e);
+  supabaseClient = null;
+}}
+""".encode('utf-8')
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/javascript; charset=utf-8')
+        self.send_header('Content-Length', str(len(js_content)))
+        self.end_headers()
+        if not head_only:
+            self.wfile.write(js_content)
+
+    def do_GET(self):
+        clean_path = self.path.split('?', 1)[0]
+        if self._is_blocked_path(self.path):
+            self.send_error(403, 'Forbidden')
+            return
+        if clean_path == '/supabase-config.js':
+            self._serve_supabase_config(head_only=False)
+            return
+        super().do_GET()
+
+    def do_HEAD(self):
+        clean_path = self.path.split('?', 1)[0]
+        if self._is_blocked_path(self.path):
+            self.send_error(403, 'Forbidden')
+            return
+        if clean_path == '/supabase-config.js':
+            self._serve_supabase_config(head_only=True)
+            return
+        super().do_HEAD()
 
     def do_POST(self):
         """Handle API POST requests."""
@@ -632,21 +738,25 @@ class KPIHandler(SimpleHTTPRequestHandler):
 
 
 def main():
-    port = 8080
+    port = int(os.environ.get('SERVER_PORT', '8080'))
     if '--port' in sys.argv:
         idx = sys.argv.index('--port')
         if idx + 1 < len(sys.argv):
             port = int(sys.argv[idx + 1])
 
+    masked_key = ('*' * 8 + ODOO_API_KEY[-4:]) if len(ODOO_API_KEY) >= 4 else ('SET' if ODOO_API_KEY else 'NOT SET')
+
     # Test Odoo connection on startup
     print('=' * 50)
-    print('  KPI Dashboard Server')
+    print('  KPI Dashboard Server (.env Secured)')
     print('=' * 50)
     print()
-    print('[CONFIG] Odoo: {}'.format(ODOO_URL))
-    print('[CONFIG] Database: {}'.format(ODOO_DB))
-    print('[CONFIG] User: {}'.format(ODOO_USER))
+    print('[CONFIG] Odoo URL : {}'.format(ODOO_URL or '(belum diatur di .env)'))
+    print('[CONFIG] Database : {}'.format(ODOO_DB or '(belum diatur di .env)'))
+    print('[CONFIG] User     : {}'.format(ODOO_USER or '(belum diatur di .env)'))
+    print('[CONFIG] API Key  : {}'.format(masked_key))
     print('[CONFIG] Ollama AI: {} (Models: {})'.format(OLLAMA_BASE_URL, ', '.join(OLLAMA_MODELS)))
+    print('[CONFIG] Supabase : {}'.format('Configured' if (SUPABASE_URL and SUPABASE_ANON_KEY) else 'Not Configured'))
     print()
 
     try:

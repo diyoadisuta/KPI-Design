@@ -373,6 +373,7 @@ function setupEventListeners() {
 
   // Navigation Tabs
   setupTabNavigation();
+  initGuideModule();
 }
 
 // ===== Navigation Tabs =====
@@ -428,6 +429,110 @@ function switchTab(tabId) {
       }
     });
   }, 50);
+}
+
+// ===== User Guide & SOP Module =====
+function initGuideModule() {
+  const openGuideBtn = document.getElementById('openGuideBtn');
+  if (openGuideBtn) {
+    openGuideBtn.addEventListener('click', () => {
+      switchTab('guide');
+      const navEl = document.getElementById('dashboardNav');
+      if (navEl) {
+        navEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+  }
+
+  const searchInput = document.getElementById('guideSearchInput');
+  const filterPillsContainer = document.getElementById('guideFilterPills');
+  const guideBlocks = document.querySelectorAll('#tabGuide .guide-block[data-guide-section]');
+  const faqList = document.getElementById('guideFaqList');
+
+  let activeCategory = 'all';
+
+  function filterGuideSections() {
+    const query = (searchInput ? searchInput.value : '').trim().toLowerCase();
+    let visibleCount = 0;
+
+    guideBlocks.forEach(block => {
+      const sectionCat = block.getAttribute('data-guide-section') || '';
+      const matchesCat = activeCategory === 'all' || sectionCat === activeCategory;
+      const textContent = (block.textContent || '').toLowerCase();
+      const matchesSearch = !query || textContent.includes(query);
+
+      if (matchesCat && matchesSearch) {
+        block.classList.remove('hidden-by-filter');
+        visibleCount++;
+
+        // If searching and this is the FAQ block, auto-expand matching FAQ items
+        if (sectionCat === 'faq' && query) {
+          const faqItems = block.querySelectorAll('.guide-faq-item');
+          faqItems.forEach(item => {
+            const itemText = (item.textContent || '').toLowerCase();
+            if (itemText.includes(query)) {
+              item.classList.add('open');
+            }
+          });
+        }
+      } else {
+        block.classList.add('hidden-by-filter');
+      }
+    });
+
+    // Empty state handling for Guide search
+    const guideSectionContainer = document.querySelector('#tabGuide .guide-section');
+    let emptyStateEl = document.getElementById('guideEmptySearchState');
+    if (visibleCount === 0 && guideSectionContainer) {
+      if (!emptyStateEl) {
+        emptyStateEl = document.createElement('div');
+        emptyStateEl.id = 'guideEmptySearchState';
+        emptyStateEl.className = 'guide-block';
+        emptyStateEl.style.textAlign = 'center';
+        emptyStateEl.style.padding = '40px 24px';
+        emptyStateEl.innerHTML = `
+          <div style="font-size:2.2rem;color:var(--accent-blue);margin-bottom:10px;"><i class="ri-search-eye-line"></i></div>
+          <h4 style="font-size:1rem;font-weight:700;color:var(--text-primary);margin-bottom:6px;">Topik panduan tidak ditemukan</h4>
+          <p style="font-size:0.86rem;color:var(--text-secondary);">Coba gunakan kata kunci lain (misal: <strong>SLA</strong>, <strong>Jalur A</strong>, <strong>Skip Review</strong>, <strong>Odoo</strong>, atau <strong>PPTX</strong>) atau pilih kategori <strong>Semua Materi</strong>.</p>
+        `;
+        guideSectionContainer.appendChild(emptyStateEl);
+      }
+      emptyStateEl.style.display = 'block';
+    } else if (emptyStateEl) {
+      emptyStateEl.style.display = 'none';
+    }
+  }
+
+  if (filterPillsContainer) {
+    const pills = filterPillsContainer.querySelectorAll('.guide-pill');
+    pills.forEach(pill => {
+      pill.addEventListener('click', () => {
+        pills.forEach(p => p.classList.remove('active'));
+        pill.classList.add('active');
+        activeCategory = pill.getAttribute('data-guide-cat') || 'all';
+        filterGuideSections();
+      });
+    });
+  }
+
+  if (searchInput) {
+    searchInput.addEventListener('input', () => {
+      filterGuideSections();
+    });
+  }
+
+  if (faqList) {
+    const faqItems = faqList.querySelectorAll('.guide-faq-item');
+    faqItems.forEach((item, idx) => {
+      if (idx === 0) item.classList.add('open'); // Open first FAQ by default
+      const btn = item.querySelector('.guide-faq-question');
+      if (btn) {
+        btn.addEventListener('click', () => {
+          item.classList.toggle('open');
+        });
+      }
+    });
+  }
 }
 
 // ===== File Upload Handler =====

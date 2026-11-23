@@ -17,7 +17,7 @@
   </script>
   <!-- Remix Icon Library -->
   <link href="https://cdn.jsdelivr.net/npm/remixicon@4.5.0/fonts/remixicon.css" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=27">
+  <link rel="stylesheet" href="style.css?v=28">
   <link rel="icon" href="LogoPP.jpg" type="image/x-icon">
   <!-- Chart.js -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
@@ -79,6 +79,10 @@
           <i class="ri-sun-line" id="themeToggleIcon"></i>
           <span class="theme-toggle-label" id="themeToggleLabel">Light</span>
         </button>
+        <button class="guide-quick-btn" id="openGuideBtn" title="Buka Panduan Pemakaian & SOP" aria-label="Panduan Pemakaian">
+          <i class="ri-book-open-line"></i>
+          <span>Panduan</span>
+        </button>
         <button class="odoo-sync-btn" id="odooSyncBtn" title="Tarik data terbaru dari Odoo">
           <i class="ri-refresh-line"></i>
           <span class="odoo-sync-label">Sync Odoo</span>
@@ -102,11 +106,7 @@
     <!-- Data Update Info -->
     <div class="data-update-bar" id="dataUpdateBar">
       <div class="update-info">
-        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none"
-          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="23 4 23 10 17 10" />
-          <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
-        </svg>
+        <i class="ri-history-line" style="color:var(--accent-cyan);font-size:1rem"></i>
         <span id="updateTimestamp">Belum ada data diupload</span>
       </div>
       <div class="update-right-group">
@@ -191,6 +191,10 @@
       <button class="nav-tab" data-tab="table">
         <span class="nav-tab-icon"><i class="ri-table-line"></i></span>
         <span class="nav-tab-label">Detail Data</span>
+      </button>
+      <button class="nav-tab" data-tab="guide">
+        <span class="nav-tab-icon"><i class="ri-book-open-line"></i></span>
+        <span class="nav-tab-label">Panduan &amp; SOP</span>
       </button>
     </nav>
 
@@ -531,6 +535,487 @@
       </section>
     </div>
 
+    <!-- Tab 6: Panduan Pemakaian & SOP -->
+    <div class="tab-content" id="tabGuide">
+      <section class="guide-section">
+
+        <!-- Hero & Search/Filter Toolbar -->
+        <div class="guide-hero">
+          <div class="guide-hero-top">
+            <div class="guide-hero-badge">
+              <i class="ri-book-read-line"></i> Dokumentasi &amp; SOP Resmi v2.0
+            </div>
+            <h2 class="guide-hero-title">Panduan Pemakaian Aplikasi KPI &amp; Standar SOP</h2>
+            <p class="guide-hero-subtitle">
+              Panduan lengkap pengoperasian fitur dashboard, cara membaca metrik KPI, sinkronisasi Odoo/Supabase, penggunaan AI Assistant, serta acuan SOP Divisi Desain &amp; Layout Prepress (Pra-CTP).
+            </p>
+          </div>
+
+          <div class="guide-toolbar">
+            <div class="guide-search-wrap">
+              <i class="ri-search-2-line guide-search-icon"></i>
+              <input type="text" id="guideSearchInput" class="guide-search-input" placeholder="Cari topik panduan (contoh: sync odoo, skip review, anomali, kanban, jalur workflow, pptx)..." />
+            </div>
+            <div class="guide-filter-pills" id="guideFilterPills">
+              <button type="button" class="guide-pill active" data-guide-cat="all">
+                <i class="ri-apps-2-line"></i> Semua Topik
+              </button>
+              <button type="button" class="guide-pill" data-guide-cat="quickstart">
+                <i class="ri-rocket-2-line"></i> Quick Start
+              </button>
+              <button type="button" class="guide-pill" data-guide-cat="features">
+                <i class="ri-layout-grid-line"></i> Panduan 5 Tab
+              </button>
+              <button type="button" class="guide-pill" data-guide-cat="kpi">
+                <i class="ri-calculator-line"></i> Rumus &amp; Status KPI
+              </button>
+              <button type="button" class="guide-pill" data-guide-cat="sop">
+                <i class="ri-flow-chart"></i> SOP Pra-CTP
+              </button>
+              <button type="button" class="guide-pill" data-guide-cat="ai">
+                <i class="ri-robot-2-line"></i> AI &amp; PPTX
+              </button>
+              <button type="button" class="guide-pill" data-guide-cat="faq">
+                <i class="ri-question-answer-line"></i> FAQ &amp; Solusi
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="guide-blocks-container" id="guideBlocksContainer">
+
+          <!-- BLOCK 1: QUICK START -->
+          <div class="guide-block" data-guide-section="quickstart">
+            <div class="guide-block-header">
+              <div class="guide-block-icon cyan"><i class="ri-rocket-2-line"></i></div>
+              <div>
+                <h3 class="guide-block-title">1. Alur Cepat Penggunaan Harian (Quick Start)</h3>
+                <p class="guide-block-desc">Tiga langkah utama untuk memperbarui data, memantau kinerja tim, dan menghasilkan laporan.</p>
+              </div>
+            </div>
+
+            <div class="guide-steps-grid">
+              <div class="guide-step-card">
+                <div class="guide-step-num">01</div>
+                <div class="guide-step-icon"><i class="ri-refresh-line"></i></div>
+                <h4>Tarik / Muat Data Terbaru</h4>
+                <p>
+                  Klik tombol <strong><i class="ri-refresh-line"></i> Sync Odoo</strong> di kanan atas untuk menarik task terbaru langsung dari server Odoo dan menyinkronkannya otomatis ke <strong>Supabase Database</strong>. Anda juga dapat mengunggah file manual melalui tombol <strong><i class="ri-upload-cloud-2-line"></i> Upload Excel</strong> (<code>.xlsx</code>).
+                </p>
+              </div>
+
+              <div class="guide-step-card">
+                <div class="guide-step-num">02</div>
+                <div class="guide-step-icon"><i class="ri-filter-3-line"></i></div>
+                <h4>Saring &amp; Analisis Data</h4>
+                <p>
+                  Gunakan <strong>Filter Bar</strong> untuk menyaring data spesifik berdasarkan <em>Designer</em>, <em>Jenis Produk</em>, <em>Bulan</em>, <em>Rentang Tanggal (Dari–Sampai)</em>, atau <em>Status Kecepatan</em>. Seluruh grafik, scorecard, kanban, dan tabel akan langsung diperbarui secara otomatis.
+                </p>
+              </div>
+
+              <div class="guide-step-card">
+                <div class="guide-step-num">03</div>
+                <div class="guide-step-icon"><i class="ri-file-chart-line"></i></div>
+                <h4>Update Task &amp; Ekspor Laporan</h4>
+                <p>
+                  Klik kartu di <strong>Kanban Board</strong> jika ingin memperbarui Stage, Designer, atau tanggal <em>Workflow Timestamps</em> ke Odoo. Untuk pelaporan, klik <strong><i class="ri-download-2-line"></i> Export KPI</strong> (Excel 3 Sheet) atau <strong><i class="ri-slideshow-3-line"></i> PPTX</strong> di panel AI.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <!-- BLOCK 2: PANDUAN FITUR PER TAB -->
+          <div class="guide-block" data-guide-section="features">
+            <div class="guide-block-header">
+              <div class="guide-block-icon purple"><i class="ri-layout-grid-line"></i></div>
+              <div>
+                <h3 class="guide-block-title">2. Panduan Lengkap Fitur per Tab Navigasi</h3>
+                <p class="guide-block-desc">Penjelasan fungsi dan interaksi tersembunyi pada kelima tab utama dashboard.</p>
+              </div>
+            </div>
+
+            <div class="guide-features-grid">
+              <!-- Tab 1 -->
+              <div class="guide-feature-card">
+                <div class="guide-feature-top">
+                  <span class="guide-feature-badge cyan"><i class="ri-dashboard-3-line"></i> Tab 1: Overview</span>
+                  <button type="button" class="guide-jump-btn" onclick="switchTab('overview')">Buka Tab <i class="ri-arrow-right-up-line"></i></button>
+                </div>
+                <h4>Ringkasan Eksekutif &amp; Tren Makro</h4>
+                <ul class="guide-list">
+                  <li><strong>4 Summary Cards:</strong> Menampilkan <em>Total Project</em>, <em>Rata-rata Kecepatan</em> (hari), jumlah <em>Designer Aktif</em>, serta jumlah data <em>Anomali</em>.</li>
+                  <li><strong>Grafik Trend Bulanan:</strong> Membandingkan jumlah project masuk (bar cyan) dengan rata-rata hari penyelesaian (garis ungu) dari bulan ke bulan.</li>
+                  <li><strong>Top 15 Jenis Produk:</strong> Menampilkan kategori produk cetak yang paling sering dikerjakan oleh divisi desain.</li>
+                </ul>
+              </div>
+
+              <!-- Tab 2 -->
+              <div class="guide-feature-card">
+                <div class="guide-feature-top">
+                  <span class="guide-feature-badge emerald"><i class="ri-team-line"></i> Tab 2: Performa Designer</span>
+                  <button type="button" class="guide-jump-btn" onclick="switchTab('designer')">Buka Tab <i class="ri-arrow-right-up-line"></i></button>
+                </div>
+                <h4>KPI Scorecard, Detail Individu &amp; Antrean Aktif</h4>
+                <ul class="guide-list">
+                  <li><strong>KPI Scorecard:</strong> Menilai tiap desainer terhadap standar <strong>Kecepatan &le; 12 hari</strong> dan <strong>Volume &ge; 16 project/bulan</strong> beserta persentase <em>KPI Score</em>.</li>
+                  <li><strong>Interaksi Klik Kartu Designer:</strong> Klik kartu nama desainer untuk membuka <strong>Modal Detail Designer</strong>. Di dalamnya Anda dapat mengklik kartu status (Cepat/Normal/Lambat/Bottleneck) atau mengklik baris tahapan workflow untuk melihat proyek terkait.</li>
+                  <li><strong>Tombol Kelola Designer:</strong> Mengaktifkan/menonaktifkan nama desainer tertentu agar dikecualikan sementara dari perhitungan KPI global.</li>
+                  <li><strong>Live Workload Queue:</strong> Memantau beban antrean aktif per desainer: <strong>Rendah</strong> (&le;3 prj), <strong>Sedang</strong> (4–6 prj), atau <strong>Tinggi</strong> (&gt;6 prj).</li>
+                </ul>
+              </div>
+
+              <!-- Tab 3 -->
+              <div class="guide-feature-card">
+                <div class="guide-feature-top">
+                  <span class="guide-feature-badge amber"><i class="ri-flow-chart"></i> Tab 3: Analisis Workflow</span>
+                  <button type="button" class="guide-jump-btn" onclick="switchTab('workflow')">Buka Tab <i class="ri-arrow-right-up-line"></i></button>
+                </div>
+                <h4>Evaluasi Durasi Tiap Tahapan Proses</h4>
+                <ul class="guide-list">
+                  <li><strong>4 Kelompok Proses:</strong> Memecah durasi rata-rata ke dalam <em>Proses Artwork (AW)</em>, <em>Proses Digital Proof</em>, <em>Proses Dummy</em>, serta <em>Layout, CTP &amp; Review</em>.</li>
+                  <li><strong>Interaksi Klik Tahapan (Drilldown):</strong> Klik salah satu kotak tahapan (yang memiliki tanda <code>↗</code> saat di-hover) untuk membuka <strong>Modal Detail Tahapan Workflow</strong>, lengkap dengan fitur pencarian dan pengurutan proyek dari durasi terlama hingga tercepat.</li>
+                  <li><strong>Grafik Perbandingan Tahapan:</strong> Memvisualisasikan titik <em>bottleneck</em> terlama di seluruh alur kerja.</li>
+                </ul>
+              </div>
+
+              <!-- Tab 4 -->
+              <div class="guide-feature-card">
+                <div class="guide-feature-top">
+                  <span class="guide-feature-badge pink"><i class="ri-kanban-view-2"></i> Tab 4: Kanban Board</span>
+                  <button type="button" class="guide-jump-btn" onclick="switchTab('kanban')">Buka Tab <i class="ri-arrow-right-up-line"></i></button>
+                </div>
+                <h4>Monitoring Stage Visual &amp; Edit Langsung ke Odoo</h4>
+                <ul class="guide-list">
+                  <li><strong>Kolom Stage Odoo:</strong> Menyusun seluruh proyek sesuai urutan tahapan operasional (mulai dari <em>PO</em>, <em>SPK</em>, <em>Desain</em>, <em>ACC AW</em>, <em>Layout</em>, hingga <em>CTP</em> &amp; <em>Cetak</em>).</li>
+                  <li><strong>Indikator Kartu Kanban:</strong> Menampilkan tag <strong>Baru</strong> (hijau) / <strong>Repeat</strong> (kuning), nama produk, customer, desainer, serta badge umur task (Hijau &le;3 hari, Kuning 4–7 hari, Merah &gt;7 hari).</li>
+                  <li><strong>Klik Kartu untuk Edit ke Odoo:</strong> Klik kartu mana pun untuk membuka <strong>Modal Edit Task</strong>, mengubah <em>Stage</em>, <em>Designer</em>, atau mengisi 19 titik tanggal <em>Workflow Timestamps</em> lalu klik <strong>Simpan ke Odoo</strong>.</li>
+                </ul>
+              </div>
+
+              <!-- Tab 5 -->
+              <div class="guide-feature-card">
+                <div class="guide-feature-top">
+                  <span class="guide-feature-badge cyan"><i class="ri-table-line"></i> Tab 5: Detail Data</span>
+                  <button type="button" class="guide-jump-btn" onclick="switchTab('table')">Buka Tab <i class="ri-arrow-right-up-line"></i></button>
+                </div>
+                <h4>Tabel Data Lengkap, Pencarian &amp; Pengurutan</h4>
+                <ul class="guide-list">
+                  <li><strong>Pencarian Cepat:</strong> Ketik judul project, nama customer, jenis produk, atau nama desainer pada kolom pencarian tabel.</li>
+                  <li><strong>Sorting Kolom:</strong> Klik judul kolom tabel (<em>Title, Customer, Produk, Designer, File In, Lempar CTP, Review, Kecepatan, Status</em>) untuk mengurutkan naik (<code>▲</code>) atau turun (<code>▼</code>).</li>
+                  <li><strong>Highlight Anomali:</strong> Baris dengan selisih tanggal negatif ditandai latar kemerahan agar mudah diperiksa dan diperbaiki.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <!-- BLOCK 3: RUMUS KPI, SKIP REVIEW & ARTI STATUS -->
+          <div class="guide-block" data-guide-section="kpi">
+            <div class="guide-block-header">
+              <div class="guide-block-icon emerald"><i class="ri-calculator-line"></i></div>
+              <div>
+                <h3 class="guide-block-title">3. Rumus Perhitungan KPI, Mode Skip Review &amp; Kamus Status</h3>
+                <p class="guide-block-desc">Aturan matematis yang digunakan aplikasi untuk menghitung kecepatan, skor KPI, dan status proyek.</p>
+              </div>
+            </div>
+
+            <div class="guide-kpi-grid">
+              <div class="guide-formula-card">
+                <h4><i class="ri-function-line"></i> Rumus Kecepatan Kerja (Lead Time KPI)</h4>
+                <div class="guide-formula-box">
+                  <code>Kecepatan (Hari) = Tanggal Selesai (CTP / Review) &minus; Tanggal File In</code>
+                </div>
+                <p class="guide-formula-note">
+                  <strong>Titik Mulai (Start Timer):</strong> Diambil dari timestamp <code>File In</code> (Hari ke-0).<br>
+                  <strong>Titik Akhir (Stop Timer):</strong> Mengacu pada timestamp <code>Lempar File ke CTP</code> (atau fallback ke <code>Review</code> sesuai pengaturan saklar <em>Skip Review</em>).
+                </p>
+
+                <div class="guide-skip-review-info">
+                  <h5><i class="ri-toggle-line"></i> Perbedaan Mode Saklar "Skip Review" di Bar Atas:</h5>
+                  <div class="guide-mode-comparison">
+                    <div class="guide-mode-item">
+                      <span class="skip-review-badge ctp-review">CTP + Review (Default)</span>
+                      <p>Jika tanggal <em>Lempar File ke CTP</em> sudah ada, gunakan tanggal tersebut. Jika kosong tetapi tanggal <em>Review</em> sudah terisi, gunakan tanggal <em>Review</em> sebagai titik selesai.</p>
+                    </div>
+                    <div class="guide-mode-item">
+                      <span class="skip-review-badge ctp-only">CTP Only (Skip Review Aktif)</span>
+                      <p>Perhitungan kecepatan murni <strong>hanya</strong> menggunakan tanggal <em>Lempar File ke CTP</em>. Proyek yang baru sampai tahap <em>Review</em> tetap dihitung masih berjalan (<em>Progress</em>).</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="guide-status-card">
+                <h4><i class="ri-price-tag-3-line"></i> Kamus Indikator Status Project</h4>
+                <div class="guide-status-table-wrap">
+                  <table class="guide-table">
+                    <thead>
+                      <tr>
+                        <th>Badge Status</th>
+                        <th>Kriteria / Kondisi</th>
+                        <th>Arti Operasional</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><span class="status-badge status-fast"><i class="ri-flashlight-fill"></i> Cepat</span></td>
+                        <td><strong>0 – 3 Hari</strong></td>
+                        <td>Selesai sangat cepat (umumnya Jalur D/E atau order urgent).</td>
+                      </tr>
+                      <tr>
+                        <td><span class="status-badge status-normal"><i class="ri-check-line"></i> Normal</span></td>
+                        <td><strong>4 – 14 Hari</strong></td>
+                        <td>Selesai dalam rentang pengerjaan standar normal.</td>
+                      </tr>
+                      <tr>
+                        <td><span class="status-badge status-slow"><i class="ri-time-line"></i> Lambat</span></td>
+                        <td><strong>&gt; 14 Hari</strong></td>
+                        <td>Melebihi batas toleransi waktu pengerjaan standar.</td>
+                      </tr>
+                      <tr>
+                        <td><span class="status-badge status-bottleneck"><i class="ri-alarm-warning-fill"></i> Bottleneck</span></td>
+                        <td><strong>Tertahan &gt; 7 Hari</strong></td>
+                        <td>Project belum selesai dan macet di tahapan terakhir lebih dari 7 hari.</td>
+                      </tr>
+                      <tr>
+                        <td><span class="status-badge status-progress"><i class="ri-loader-4-line"></i> Progress</span></td>
+                        <td><strong>Aktif &le; 7 Hari</strong></td>
+                        <td>Project sedang dikerjakan secara aktif dan belum melewati batas macet.</td>
+                      </tr>
+                      <tr>
+                        <td><span class="status-badge status-anomaly"><i class="ri-error-warning-line"></i> Anomali</span></td>
+                        <td><strong>Selisih &lt; 0 Hari</strong></td>
+                        <td>Tanggal selesai tercatat lebih awal dari tanggal <em>File In</em> (perlu koreksi input tanggal).</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- BLOCK 4: SOP PRA-CTP & 6 JALUR WORKFLOW -->
+          <div class="guide-block" data-guide-section="sop">
+            <div class="guide-block-header">
+              <div class="guide-block-icon amber"><i class="ri-flow-chart"></i></div>
+              <div>
+                <h3 class="guide-block-title">4. Standar Operasional Prosedur (SOP) Divisi Desain &amp; Layout Pra-CTP</h3>
+                <p class="guide-block-desc">Acuan resmi 7 tahapan kerja standar, distribusi SLA 12 hari kerja, dan 6 jalur pengecualian operasional.</p>
+              </div>
+            </div>
+
+            <!-- 7 Stage Timeline -->
+            <div class="guide-sop-flow">
+              <div class="guide-sop-step">
+                <div class="guide-sop-step-badge">Tahap 1 • Start KPI</div>
+                <h5><i class="ri-folder-received-line"></i> 1. File In</h5>
+                <p>Penerimaan SPK/Brief &amp; file mentah. Preflight ukuran, bahan, font outline, resolusi min 300 dpi, warna CMYK/Pantone.</p>
+                <span class="guide-sop-sla">Alokasi AW Awal: 2–3 Hari</span>
+              </div>
+              <div class="guide-sop-step">
+                <div class="guide-sop-step-badge">Tahap 2</div>
+                <h5><i class="ri-palette-line"></i> 2. AW (Artwork 1-Up)</h5>
+                <p>Olah desain 1-up sesuai die-line, tambah bleed, pisah layer (CMYK, Spot, Die-cut), overprint teks hitam, buat preview PDF/JPEG.</p>
+                <span class="guide-sop-sla">Gabung Fase 1 (2–3 Hari)</span>
+              </div>
+              <div class="guide-sop-step">
+                <div class="guide-sop-step-badge">Tahap 3</div>
+                <h5><i class="ri-checkbox-multiple-line"></i> 3. ACC AW</h5>
+                <p>Pengajuan preview ke Marketing/Klien dan siklus revisi desain hingga turun konfirmasi resmi ACC AW.</p>
+                <span class="guide-sop-sla">Alokasi: 3–4 Hari</span>
+              </div>
+              <div class="guide-sop-step">
+                <div class="guide-sop-step-badge">Tahap 4</div>
+                <h5><i class="ri-printer-line"></i> 4. ACC Dummy / Digital</h5>
+                <p>Cetak Digital Proof (acuan warna) dan/atau rakit Dummy Fisik (acuan konstruksi bentuk) hingga ditandatangani.</p>
+                <span class="guide-sop-sla">Alokasi: 2–3 Hari</span>
+              </div>
+              <div class="guide-sop-step">
+                <div class="guide-sop-step-badge">Tahap 5</div>
+                <h5><i class="ri-layout-masonry-line"></i> 5. Layout (Montase)</h5>
+                <p>Penataan ke ukuran plano/plat via <em>Step &amp; Repeat</em> (Pandora/Preps) atau <em>Layout Manual</em> (Illustrator) + pemasangan Color Bar &amp; Crop/Register Mark.</p>
+                <span class="guide-sop-sla">Alokasi: 1–2 Hari</span>
+              </div>
+              <div class="guide-sop-step">
+                <div class="guide-sop-step-badge">Tahap 6</div>
+                <h5><i class="ri-shield-check-line"></i> 6. Review (QC Internal)</h5>
+                <p>Cross-check versi ACC terakhir, ukuran kertas &amp; gripper, jumlah separasi warna, mematikan layer non-cetak (pisau), dan presisi bolak-balik.</p>
+                <span class="guide-sop-sla">Alokasi QC+CTP: 0.5–1 Hari</span>
+              </div>
+              <div class="guide-sop-step highlight">
+                <div class="guide-sop-step-badge">Tahap 7 • Stop KPI</div>
+                <h5><i class="ri-send-plane-fill"></i> 7. Lempar File ke CTP</h5>
+                <p>Ekspor PDF Siap RIP ke folder antrean Divisi CTP dan pencatatan jam/tanggal serah terima. Target Zero Reject dari CTP.</p>
+                <span class="guide-sop-sla">Total Target SLA: &le; 12 Hari</span>
+              </div>
+            </div>
+
+            <!-- 6 Exception Paths Table -->
+            <div class="guide-sop-table-wrap">
+              <h4><i class="ri-git-branch-line"></i> Matriks 6 Jalur Pengecualian (Exception Workflows) &amp; Aturan Hold Time</h4>
+              <table class="guide-table">
+                <thead>
+                  <tr>
+                    <th>Kode Jalur</th>
+                    <th>Kondisi / Kasus Operasional</th>
+                    <th>Alur Tahapan (Workflow Path)</th>
+                    <th>Target &amp; Ketentuan</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>JALUR A</strong><br><span class="guide-muted">(Standar)</span></td>
+                    <td>Order Baru Normal</td>
+                    <td><code>File In &rarr; AW &rarr; ACC AW &rarr; ACC Dummy/Digital &rarr; Layout &rarr; Review &rarr; Lempar CTP</code></td>
+                    <td>Target SLA standar <strong>&le; 12 Hari Kerja</strong>.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>JALUR B</strong><br><span class="guide-muted">(Tanpa Dummy)</span></td>
+                    <td>Order cepat (<em>urgent</em>), desain sederhana, atau klien menolak dummy</td>
+                    <td><code>File In &rarr; AW &rarr; ACC AW &rarr; Layout &rarr; Review &rarr; Lempar CTP</code></td>
+                    <td>Wajib ada bukti tertulis ACC AW &amp; persetujuan acuan file digital.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>JALUR C</strong><br><span class="guide-muted">(Minta Digital Dulu)</span></td>
+                    <td>File 1-up klien sudah siap, tapi minta bukti cetak digital/dummy dulu</td>
+                    <td><code>File In &rarr; ACC Dummy/Digital &rarr; Layout &rarr; Review &rarr; Lempar CTP</code></td>
+                    <td>Preflight cepat saat File In lalu langsung cetak digital/dummy.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>JALUR D</strong><br><span class="guide-muted">(Langsung Layout)</span></td>
+                    <td>File 1-up klien sudah <em>print-ready</em> &amp; sudah ACC sebelumnya</td>
+                    <td><code>File In &rarr; Layout &rarr; Review &rarr; Lempar CTP</code></td>
+                    <td>Target selesai cepat <strong>1 – 3 Hari Kerja</strong>. Pastikan bleed &amp; overprint aman.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>JALUR E</strong><br><span class="guide-muted">(Re-Layout)</span></td>
+                    <td><em>Repeat order</em> desain sama, pindah mesin / ganti ukuran plano / pisau baru</td>
+                    <td><code>File In (Data Lama) &rarr; Layout Baru &rarr; Review &rarr; Lempar CTP</code></td>
+                    <td>Target selesai cepat <strong>1 – 3 Hari Kerja</strong>. Bongkar layout lama ke spesifikasi baru.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>JALUR F</strong><br><span class="guide-muted">(Manual vs S&amp;R)</span></td>
+                    <td>Kombinasi banyak item (<em>ganging</em>) atau pisau <em>interlock</em> khusus</td>
+                    <td>Berlaku pada <strong>Tahap 5 (Layout)</strong> di jalur mana pun</td>
+                    <td>Review pada Layout Manual wajib memeriksa jarak antar item secara ekstra ketat.</td>
+                  </tr>
+                </tbody>
+              </table>
+              <div class="guide-alert-box">
+                <i class="ri-information-fill"></i>
+                <div>
+                  <strong>Aturan Hold / Freeze Time (&gt; 5 Hari) &amp; Zero Reject CTP:</strong>
+                  Apabila keterlambatan murni disebabkan oleh Klien/Marketing yang menahan konfirmasi ACC AW atau ACC Dummy melebihi batas wajar (<strong>&gt; 5 hari</strong> tanpa kabar), masa tunggu tersebut dicatat sebagai faktor pengurang (eksklusi) beban keterlambatan tim Desain. Selain itu, file yang sudah dilempar ke CTP wajib memenuhi prinsip <strong>Zero Reject</strong> (tidak dikembalikan karena salah ukuran plat, layer pisau belum mati, atau salah versi ACC).
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- BLOCK 5: AI ASSISTANT & PPTX GENERATOR -->
+          <div class="guide-block" data-guide-section="ai">
+            <div class="guide-block-header">
+              <div class="guide-block-icon pink"><i class="ri-robot-2-line"></i></div>
+              <div>
+                <h3 class="guide-block-title">5. Panduan AI KPI Assistant &amp; Generator Presentasi PPTX</h3>
+                <p class="guide-block-desc">Memanfaatkan kecerdasan buatan lokal (Ollama) untuk konsultasi data KPI dan pembuatan slide laporan manajemen.</p>
+              </div>
+            </div>
+
+            <div class="guide-kpi-grid">
+              <div class="guide-feature-card">
+                <div class="guide-feature-top">
+                  <span class="guide-feature-badge cyan"><i class="ri-chat-smile-3-line"></i> AI Chat Assistant (Ollama)</span>
+                  <button type="button" class="guide-jump-btn" onclick="toggleAiPanel()">Buka Chat AI <i class="ri-chat-3-line"></i></button>
+                </div>
+                <h4>Konsultasi &amp; Analisis Bottleneck Otomatis</h4>
+                <ul class="guide-list">
+                  <li><strong>Tombol Floating Chat:</strong> Klik tombol bulat berikon pesan di pojok kanan bawah layar untuk membuka panel <strong>KPI Assistant</strong>.</li>
+                  <li><strong>Konteks Otomatis &amp; Paham SOP:</strong> AI secara otomatis membaca ringkasan data yang sedang tampil di dashboard serta telah dibekali pengetahuan penuh <strong>SOP Pra-CTP v2.0</strong>.</li>
+                  <li><strong>Quick Action Chips:</strong> Gunakan tombol cepat seperti <em>Analisis KPI</em>, <em>Cek beban kerja</em>, <em>Saran efisiensi</em>, <em>Bandingkan designer</em>, atau ketik pertanyaan spesifik Anda di kolom chat.</li>
+                </ul>
+              </div>
+
+              <div class="guide-feature-card">
+                <div class="guide-feature-top">
+                  <span class="guide-feature-badge amber"><i class="ri-slideshow-3-line"></i> AI PPTX Report Generator</span>
+                  <button type="button" class="guide-jump-btn" onclick="openPptxModal()">Buat PPTX <i class="ri-slideshow-3-line"></i></button>
+                </div>
+                <h4>Menyusun Slide Presentasi Manajemen (16:9)</h4>
+                <ul class="guide-list">
+                  <li><strong>Akses Fitur:</strong> Klik tombol <strong><i class="ri-slideshow-3-line"></i> PPTX</strong> di bagian atas panel AI Chat.</li>
+                  <li><strong>Kustomisasi Kriteria:</strong> Pilih rentang tanggal (atau klik preset <em>Bulan ini</em>, <em>Bulan lalu</em>, <em>3 bulan</em>, <em>Semua</em>), pilih Designer, dan centang hingga <strong>9 modul slide</strong> yang ingin disertakan.</li>
+                  <li><strong>Instruksi Fokus &amp; Gaya Bahasa:</strong> Anda dapat menuliskan instruksi khusus (misal: <em>"Fokus evaluasi keterlambatan ACC AW dan bandingkan Dio vs Dina"</em>) serta memilih gaya bahasa <em>Formal Manajemen</em>, <em>Santai Internal Tim</em>, atau <em>Sangat Ringkas</em>.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <!-- BLOCK 6: FAQ & TROUBLESHOOTING -->
+          <div class="guide-block" data-guide-section="faq">
+            <div class="guide-block-header">
+              <div class="guide-block-icon cyan"><i class="ri-question-answer-line"></i></div>
+              <div>
+                <h3 class="guide-block-title">6. Tanya Jawab &amp; Solusi Kendala Umum (FAQ)</h3>
+                <p class="guide-block-desc">Klik pertanyaan di bawah untuk melihat panduan penyelesaian masalah operasional di aplikasi.</p>
+              </div>
+            </div>
+
+            <div class="guide-faq-list" id="guideFaqList">
+              <div class="guide-faq-item">
+                <button type="button" class="guide-faq-question">
+                  <span><i class="ri-error-warning-line"></i> Mengapa ada project yang berstatus "Anomali" (Selisih Negatif) dan bagaimana cara memperbaikinya?</span>
+                  <i class="ri-arrow-down-s-line guide-faq-arrow"></i>
+                </button>
+                <div class="guide-faq-answer">
+                  Status <strong>Anomali</strong> muncul apabila tanggal selesai (<em>Lempar File ke CTP</em> atau <em>Review</em>) tercatat lebih awal daripada tanggal <em>File In</em> (sehingga menghasilkan angka hari negatif). Untuk memperbaikinya: buka tab <strong>Kanban Board</strong>, cari nama project tersebut, klik kartunya untuk membuka <strong>Modal Edit Task</strong>, perbaiki tanggal pada bagian <em>Workflow Timestamps</em>, lalu klik <strong>Simpan ke Odoo</strong>.
+                </div>
+              </div>
+
+              <div class="guide-faq-item">
+                <button type="button" class="guide-faq-question">
+                  <span><i class="ri-refresh-line"></i> Bagaimana jika tombol "Sync Odoo" menampilkan pesan gagal terhubung?</span>
+                  <i class="ri-arrow-down-s-line guide-faq-arrow"></i>
+                </button>
+                <div class="guide-faq-answer">
+                  Fitur <strong>Sync Odoo</strong> dan <strong>Simpan ke Odoo</strong> membutuhkan server lokal Python (<code>python server.py</code>) yang berjalan dan terhubung ke jaringan lokal server Odoo (<code>192.168.1.102:10014</code>). Pastikan aplikasi dibuka melalui alamat <code>http://localhost:8000</code> dan komputer Anda berada di jaringan kantor yang sama. Jika sedang bekerja secara <em>offline</em> di luar jaringan, dashboard akan tetap berjalan normal menggunakan data dari <strong>Supabase Database</strong> atau file <code>data.json</code> / Excel.
+                </div>
+              </div>
+
+              <div class="guide-faq-item">
+                <button type="button" class="guide-faq-question">
+                  <span><i class="ri-toggle-line"></i> Kapan saya harus mengaktifkan saklar "Skip Review"?</span>
+                  <i class="ri-arrow-down-s-line guide-faq-arrow"></i>
+                </button>
+                <div class="guide-faq-answer">
+                  Gunakan mode default (<strong>Skip Review Nonaktif / CTP + Review</strong>) apabila beberapa project di lapangan sudah selesai di-QC pada tahap <em>Review</em> namun admin belum sempat mengisi timestamp <em>Lempar File ke CTP</em>. Aktifkan saklar <strong>Skip Review (CTP Only)</strong> apabila Anda ingin melakukan audit ketat sesuai SOP di mana KPI baru dinyatakan berhenti (<em>Stop Timer</em>) mutlak setelah timestamp <em>Lempar File ke CTP</em> terisi.
+                </div>
+              </div>
+
+              <div class="guide-faq-item">
+                <button type="button" class="guide-faq-question">
+                  <span><i class="ri-user-settings-line"></i> Bagaimana cara mengeluarkan desainer yang sudah resign atau sedang cuti dari perhitungan rata-rata KPI?</span>
+                  <i class="ri-arrow-down-s-line guide-faq-arrow"></i>
+                </button>
+                <div class="guide-faq-answer">
+                  Buka tab <strong>Performa Designer</strong>, lalu klik tombol <strong><i class="ri-settings-4-line"></i> Kelola Designer</strong> di kanan atas. Matikan saklar (<em>toggle</em>) pada nama desainer yang ingin dinonaktifkan. Seluruh angka ringkasan, grafik, dan tabel akan langsung dihitung ulang tanpa menyertakan desainer tersebut.
+                </div>
+              </div>
+
+              <div class="guide-faq-item">
+                <button type="button" class="guide-faq-question">
+                  <span><i class="ri-robot-2-line"></i> Mengapa AI Assistant menampilkan pesan gagal menghubungi Ollama?</span>
+                  <i class="ri-arrow-down-s-line guide-faq-arrow"></i>
+                </button>
+                <div class="guide-faq-answer">
+                  AI KPI Assistant menggunakan layanan model bahasa lokal (<strong>Ollama</strong> — <code>qwen2.5:14b</code> / <code>gemma4:12b</code>) pada alamat <code>http://192.168.1.9:11434</code>. Jika server AI lokal sedang mati atau tidak terjangkau, fitur chat AI tidak dapat membalas pesan. Namun, Anda <strong>tetap dapat membuat laporan PPTX</strong> dengan menghilangkan centang pada opsi <em>"Gunakan analisis AI (Ollama)"</em> di bagian bawah modal PPTX.
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </section>
+    </div>
+
     <!-- Designer Manager Panel -->
     <div class="designer-panel-overlay" id="designerPanelOverlay">
       <div class="designer-panel" id="designerPanel">
@@ -804,7 +1289,7 @@
   </div>
 
   <script src="supabase-config.js"></script>
-  <script src="app.js?v=29"></script>
+  <script src="app.js?v=30"></script>
 </body>
 
 </html>

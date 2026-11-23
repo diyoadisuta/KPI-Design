@@ -8,13 +8,47 @@ Usage:
 """
 
 import json
+import os
 import requests
 import sys
 
-# Supabase Configuration
-SUPABASE_URL = 'https://nechghbntktjjaoqaezk.supabase.co'
-SUPABASE_KEY = 'sb_publishable_cjre4ilGtKJIuwG3fj_t1g_oEvb3RIu'
-TABLE = 'kpi_projects'
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def load_env_file(env_path=None):
+    """Load environment variables from .env file."""
+    if env_path is None:
+        env_path = os.path.join(SCRIPT_DIR, '.env')
+    try:
+        from dotenv import load_dotenv
+        load_dotenv(env_path)
+        return
+    except ImportError:
+        pass
+
+    if not os.path.exists(env_path):
+        return
+
+    with open(env_path, 'r', encoding='utf-8') as f:
+        for raw_line in f:
+            line = raw_line.strip()
+            if not line or line.startswith('#') or '=' not in line:
+                continue
+            key, val = line.split('=', 1)
+            key = key.strip()
+            val = val.strip()
+            if len(val) >= 2 and ((val[0] == '"' and val[-1] == '"') or (val[0] == "'" and val[-1] == "'")):
+                val = val[1:-1]
+            if key and key not in os.environ:
+                os.environ[key] = val
+
+
+load_env_file()
+
+# Supabase Configuration (loaded from .env)
+SUPABASE_URL = os.environ.get('SUPABASE_URL', '').strip()
+SUPABASE_KEY = (os.environ.get('SUPABASE_ANON_KEY') or os.environ.get('SUPABASE_KEY') or '').strip()
+TABLE = os.environ.get('SUPABASE_TABLE', 'kpi_projects').strip()
 
 HEADERS = {
     'apikey': SUPABASE_KEY,
@@ -73,6 +107,10 @@ def map_record(record):
     return row
 
 def main():
+    if not SUPABASE_URL or not SUPABASE_KEY:
+        print("❌ Konfigurasi SUPABASE_URL atau SUPABASE_ANON_KEY belum diatur di file .env!")
+        sys.exit(1)
+
     # Load data.json
     print("📂 Loading data.json...")
     try:
