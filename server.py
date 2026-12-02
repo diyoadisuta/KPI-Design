@@ -110,10 +110,14 @@ TAG_BARU = 26
 TAG_REPEAT = 25
 
 # ===== Google Gemini AI Configuration (loaded from .env) =====
+DEFAULT_GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite']
+RETIRED_GEMINI_MODELS = {'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash', 'gemini-1.5-pro'}
+
 GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '').strip()
 GEMINI_API_BASE = os.environ.get('GEMINI_API_BASE', '').strip().rstrip('/')
-_gemini_models_env = os.environ.get('GEMINI_MODELS', 'gemini-2.5-flash,gemini-2.0-flash')
-GEMINI_MODELS = [m.strip() for m in _gemini_models_env.split(',') if m.strip()]
+_gemini_models_env = os.environ.get('GEMINI_MODELS', ','.join(DEFAULT_GEMINI_MODELS))
+_configured_models = [m.strip() for m in _gemini_models_env.split(',') if m.strip() and m.strip() not in RETIRED_GEMINI_MODELS]
+GEMINI_MODELS = list(dict.fromkeys(DEFAULT_GEMINI_MODELS + _configured_models))
 
 SYSTEM_PROMPT = """Kamu adalah AI Assistant KPI untuk Divisi Design & Layout Prepress (Pra-CTP) di sebuah perusahaan percetakan.
 Tugas kamu:

@@ -38,10 +38,17 @@ Konteks Bisnis & Standar SOP Divisi (Versi 2.0):
   * Zero Reject dari CTP: Tidak boleh ada reject/pengembalian file karena kelalaian layout/review internal
 - Tim Designer: Dio, Dina, Rizky, Galang, Rizky Mahendra, Effendy, Naufal`;
 
+const DEFAULT_GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite'];
+const RETIRED_GEMINI_MODELS = new Set(['gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash', 'gemini-1.5-pro']);
+
 export function getGeminiConfig() {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-  const modelsEnv = process.env.GEMINI_MODELS || 'gemini-2.5-flash,gemini-2.0-flash';
-  const models = modelsEnv.split(',').map(m => m.trim()).filter(Boolean);
+  const modelsEnv = process.env.GEMINI_MODELS || DEFAULT_GEMINI_MODELS.join(',');
+  const configured = modelsEnv
+    .split(',')
+    .map(m => m.trim())
+    .filter(m => m && !RETIRED_GEMINI_MODELS.has(m));
+  const models = [...new Set([...DEFAULT_GEMINI_MODELS, ...configured])];
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY belum diatur di Environment Variables');
   }
