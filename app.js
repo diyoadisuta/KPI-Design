@@ -38,7 +38,7 @@ function getDesignerColor(name) {
   return designerColors[name?.toLowerCase()] || defaultColor;
 }
 
-// ===== Theme Management (Light / Dark Glassmorphic) =====
+// ===== Theme Management (Primaprint Studio Ledger — Light / Dark) =====
 function getCurrentTheme() {
   return document.documentElement.getAttribute('data-theme') || localStorage.getItem('kpi_theme') || 'light';
 }
@@ -47,15 +47,20 @@ function getChartTheme() {
   const isDark = getCurrentTheme() === 'dark';
   return {
     isDark,
-    textColor: isDark ? '#94a3b8' : '#475569',
-    headingColor: isDark ? '#f1f5f9' : '#0f172a',
-    gridColor: isDark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(15, 23, 42, 0.06)',
-    borderColor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.08)',
-    doughnutBorder: isDark ? 'rgba(10, 14, 26, 0.85)' : 'rgba(255, 255, 255, 0.9)',
-    tooltipBg: isDark ? 'rgba(17, 24, 39, 0.95)' : 'rgba(255, 255, 255, 0.96)',
-    tooltipTitle: isDark ? '#f1f5f9' : '#0f172a',
-    tooltipBody: isDark ? '#94a3b8' : '#334155',
-    tooltipBorder: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(148, 163, 184, 0.35)',
+    textColor: isDark ? '#C4C5D5' : '#444653',
+    headingColor: isDark ? '#D3E4FE' : '#0B1C30',
+    gridColor: isDark ? 'rgba(51, 65, 85, 0.55)' : 'rgba(203, 213, 225, 0.65)',
+    borderColor: isDark ? '#334155' : '#CBD5E1',
+    doughnutBorder: isDark ? '#0B1C30' : '#FFFFFF',
+    tooltipBg: isDark ? '#102034' : '#213145',
+    tooltipTitle: isDark ? '#D3E4FE' : '#EAF1FF',
+    tooltipBody: isDark ? '#C4C5D5' : '#CBD5E1',
+    tooltipBorder: isDark ? '#334155' : '#213145',
+    primary: isDark ? '#B8C4FF' : '#00288E',
+    primaryContainer: '#1E40AF',
+    secondary: isDark ? '#FFB77D' : '#D97707',
+    success: isDark ? '#4ADE80' : '#166534',
+    error: isDark ? '#FFB4AB' : '#BA1A1A',
   };
 }
 
@@ -64,7 +69,7 @@ function applyChartThemeDefaults() {
   const ct = getChartTheme();
   Chart.defaults.color = ct.textColor;
   Chart.defaults.borderColor = ct.borderColor;
-  Chart.defaults.font.family = "'Inter', sans-serif";
+  Chart.defaults.font.family = "'Plus Jakarta Sans', sans-serif";
 }
 
 function updateThemeButtonUI(theme) {
@@ -103,9 +108,38 @@ function initThemeToggle() {
   }
 }
 
+// ===== Mobile Filter Drawer =====
+function initMobileFilterDrawer() {
+  const toggleBtn = document.getElementById('mobileFilterToggle');
+  const filterBar = document.getElementById('filterBar');
+  if (!toggleBtn || !filterBar) return;
+
+  toggleBtn.addEventListener('click', () => {
+    const isOpen = filterBar.classList.toggle('mobile-open');
+    toggleBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+  });
+}
+
+function updateMobileFilterCount() {
+  const badge = document.getElementById('mobileFilterCount');
+  if (!badge) return;
+  const ids = ['filterDesigner', 'filterProduct', 'filterMonth', 'filterDateStart', 'filterDateEnd', 'filterStatus'];
+  const activeCount = ids.reduce((acc, id) => {
+    const el = document.getElementById(id);
+    return acc + (el && el.value ? 1 : 0);
+  }, 0);
+  if (activeCount > 0) {
+    badge.textContent = String(activeCount);
+    badge.style.display = 'inline-flex';
+  } else {
+    badge.style.display = 'none';
+  }
+}
+
 // ===== Initialization =====
 document.addEventListener('DOMContentLoaded', async () => {
   initThemeToggle();
+  initMobileFilterDrawer();
   // Load saved update timestamp & inactive designers
   loadUpdateTimestamp();
   loadInactiveDesigners();
@@ -771,6 +805,7 @@ function applyFilters() {
   renderTable();
   renderKanbanBoard();
   updatePeriodBadge(filteredData);
+  updateMobileFilterCount();
 }
 
 function resetFilters() {

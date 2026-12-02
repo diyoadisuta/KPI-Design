@@ -15,9 +15,13 @@
       } catch (e) {}
     })();
   </script>
+  <!-- Google Fonts: Primaprint Studio Ledger (Outfit, Plus Jakarta Sans, JetBrains Mono) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <!-- Remix Icon Library -->
   <link href="https://cdn.jsdelivr.net/npm/remixicon@4.5.0/fonts/remixicon.css" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=28">
+  <link rel="stylesheet" href="style.css?v=29">
   <link rel="icon" href="LogoPP.jpg" type="image/x-icon">
   <!-- Chart.js -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
@@ -127,8 +131,20 @@
       </div>
     </div>
 
+    <!-- Mobile Filter Toggle Strip (visible on <= 768px) -->
+    <div class="mobile-filter-strip" id="mobileFilterStrip">
+      <button type="button" class="mobile-filter-toggle" id="mobileFilterToggle" aria-expanded="false" aria-controls="filterBar">
+        <span class="mobile-filter-toggle-left">
+          <i class="ri-filter-3-line"></i>
+          <span>Filter Data</span>
+          <span class="mobile-filter-badge" id="mobileFilterCount" style="display:none">0</span>
+        </span>
+        <i class="ri-arrow-down-s-line mobile-filter-chevron"></i>
+      </button>
+    </div>
+
     <!-- Filter Bar -->
-    <div class="filter-bar">
+    <div class="filter-bar" id="filterBar">
       <div class="filter-group">
         <label for="filterDesigner">Designer</label>
         <select class="filter-select" id="filterDesigner">
@@ -1289,7 +1305,7 @@
   </div>
 
   <script src="supabase-config.js"></script>
-  <script src="app.js?v=31"></script>
+  <script src="app.js?v=32"></script>
 </body>
 
 </html>
