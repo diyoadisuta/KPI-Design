@@ -17,6 +17,8 @@ Usage: python server.py
 
 import json
 import urllib.request
+import urllib.parse
+import urllib.error
 import os
 import sys
 import io
@@ -64,7 +66,10 @@ def load_env_file(env_path=None):
 load_env_file()
 
 # ===== Odoo Configuration (loaded from .env) =====
-ODOO_URL = os.environ.get('ODOO_URL', '').strip()
+_raw_odoo_url = os.environ.get('ODOO_URL', '').strip()
+if _raw_odoo_url and not _raw_odoo_url.endswith('/jsonrpc'):
+    _raw_odoo_url = _raw_odoo_url.rstrip('/') + '/jsonrpc'
+ODOO_URL = _raw_odoo_url
 ODOO_DB = os.environ.get('ODOO_DB', '').strip()
 ODOO_USER = os.environ.get('ODOO_USER', '').strip()
 ODOO_API_KEY = os.environ.get('ODOO_API_KEY', '').strip()
@@ -104,10 +109,11 @@ FIELD_TO_DOJOB_ID = {v: k for k, v in DOJOB_FIELD_MAP.items()}
 TAG_BARU = 26
 TAG_REPEAT = 25
 
-# ===== Local Ollama AI Configuration (loaded from .env) =====
-OLLAMA_BASE_URL = os.environ.get('OLLAMA_BASE_URL', 'http://localhost:11434').strip().rstrip('/')
-_ollama_models_env = os.environ.get('OLLAMA_MODELS', 'qwen2.5:14b,gemma4:12b')
-OLLAMA_MODELS = [m.strip() for m in _ollama_models_env.split(',') if m.strip()]
+# ===== Google Gemini AI Configuration (loaded from .env) =====
+GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '').strip()
+GEMINI_API_BASE = os.environ.get('GEMINI_API_BASE', '').strip().rstrip('/')
+_gemini_models_env = os.environ.get('GEMINI_MODELS', 'gemini-2.5-flash,gemini-2.0-flash')
+GEMINI_MODELS = [m.strip() for m in _gemini_models_env.split(',') if m.strip()]
 
 SYSTEM_PROMPT = """Kamu adalah AI Assistant KPI untuk Divisi Design & Layout Prepress (Pra-CTP) di sebuah perusahaan percetakan.
 Tugas kamu:
@@ -314,7 +320,14 @@ def handle_sync():
         ['project_id', '=', PROJECT_ID],
         ['create_date', '>=', DATE_FROM],
     ]
+    task_fields = [
+        'id', 'name', 'active', 'partner_id', 'product_description',
+        'ordered_qty', 'delivered_qty', 'user_id', 'user_sales',
+        'user_design', 'tag_ids', 'stage_id', 'sale_order_date',
+        'date_deadline', 'task_dojob',
+    ]
     tasks = odoo_execute('project.task', 'search_read', [domain], {
+        'fields': task_fields,
         'order': 'sale_order_date desc, create_date desc',
         'context': {'active_test': False},
     })
@@ -372,6 +385,7 @@ def handle_sync():
         'archived': archived_count,
         'stages': sorted(stages, key=lambda s: s.get('sequence', 0)),
         'designers': designers,
+        'data': converted,
     }
 
 
@@ -445,9 +459,68 @@ def handle_update_dojob(body):
         return {'success': True, 'action': 'noop'}
 
 
+# ===== Google Gemini Helper =====
+def _gemini_endpoint_candidates(model_name):
+    """Return ordered list of Gemini generateContent endpoints for the configured API key."""
+    encoded_key = urllib.parse.quote(GEMINI_API_KEY, safe='')
+    if GEMINI_API_BASE:
+        return [f"{GEMINI_API_BASE}/models/{model_name}:generateContent?key={encoded_key}"]
+    vertex_url = f"https://aiplatform.googleapis.com/v1/publishers/google/models/{model_name}:generateContent?key={encoded_key}"
+    ai_studio_url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={encoded_key}"
+    return [vertex_url, ai_studio_url] if GEMINI_API_KEY.startswith('AQ.') else [ai_studio_url, vertex_url]
+
+
+def _call_gemini(system_instruction, contents, temperature=0.7, response_mime_type=None, timeout=120):
+    """Call Google Gemini API across configured model fallbacks."""
+    if not GEMINI_API_KEY:
+        raise Exception('GEMINI_API_KEY belum diatur di file .env')
+
+    payload_obj = {
+        'contents': contents,
+        'generationConfig': {
+            'temperature': temperature,
+        },
+    }
+    if system_instruction:
+        payload_obj['systemInstruction'] = {'parts': [{'text': system_instruction}]}
+    if response_mime_type:
+        payload_obj['generationConfig']['responseMimeType'] = response_mime_type
+
+    payload = json.dumps(payload_obj).encode('utf-8')
+    last_error = None
+
+    for model_name in GEMINI_MODELS:
+        for url in _gemini_endpoint_candidates(model_name):
+            req = urllib.request.Request(
+                url,
+                data=payload,
+                headers={'Content-Type': 'application/json'},
+                method='POST'
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    resp_data = json.loads(resp.read().decode('utf-8'))
+                candidates = resp_data.get('candidates') or []
+                parts = candidates[0].get('content', {}).get('parts', []) if candidates else []
+                raw_reply = ''.join(p.get('text', '') for p in parts if isinstance(p, dict)).strip()
+                if raw_reply:
+                    clean_reply = re.sub(r'<think>[\s\S]*?</think>', '', raw_reply).strip()
+                    return (clean_reply or raw_reply), model_name
+                last_error = f'Gemini ({model_name}) tidak memberikan respons'
+            except urllib.error.HTTPError as e:
+                err_body = e.read().decode('utf-8', errors='replace')
+                last_error = f'Gemini ({model_name}) API error {e.code}: {err_body[:240]}'
+                continue
+            except Exception as e:
+                last_error = f'Gagal menghubungi Gemini ({model_name}): {str(e)}'
+                continue
+
+    raise Exception(last_error or 'Semua model Gemini gagal dihubungi')
+
+
 # ===== AI Chat Handler =====
 def handle_ai_chat(body):
-    """Send user message + KPI context to local Ollama and return AI reply."""
+    """Send user message + KPI context to Google Gemini and return AI reply."""
     user_message = body.get('message', '').strip()
     context = body.get('context', {})
     history = body.get('history', [])
@@ -477,61 +550,23 @@ def handle_ai_chat(body):
         ctx_parts.append("Rata-rata durasi tahapan workflow:\n" + "\n".join(wf))
 
     context_str = "\n\n".join(ctx_parts) if ctx_parts else "Tidak ada data tersedia saat ini."
-
     user_prompt = f"=== DATA KPI SAAT INI ===\n{context_str}\n\n=== PERTANYAAN USER ===\n{user_message}"
 
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
-
-    # Include recent history if provided
+    contents = []
     if isinstance(history, list):
         for h in history[-4:]:
-            role = 'assistant' if h.get('role') == 'assistant' else 'user'
+            role = 'model' if h.get('role') == 'assistant' else 'user'
             text = h.get('text') or h.get('content') or ''
             if text:
-                messages.append({"role": role, "content": text})
+                contents.append({'role': role, 'parts': [{'text': text}]})
 
-    messages.append({"role": "user", "content": user_prompt})
+    contents.append({'role': 'user', 'parts': [{'text': user_prompt}]})
 
-    last_error = None
-    for model_name in OLLAMA_MODELS:
-        url = f"{OLLAMA_BASE_URL}/api/chat"
-        payload = json.dumps({
-            "model": model_name,
-            "messages": messages,
-            "stream": False,
-            "options": {
-                "temperature": 0.7
-            }
-        }).encode('utf-8')
-
-        req = urllib.request.Request(
-            url,
-            data=payload,
-            headers={'Content-Type': 'application/json'},
-            method='POST'
-        )
-
-        try:
-            with urllib.request.urlopen(req, timeout=120) as resp:
-                resp_data = json.loads(resp.read().decode('utf-8'))
-
-            raw_reply = resp_data.get('message', {}).get('content', '')
-            if raw_reply:
-                # Remove <think>...</think> reasoning blocks if present
-                clean_reply = re.sub(r'<think>[\s\S]*?</think>', '', raw_reply).strip()
-                final_reply = clean_reply if clean_reply else raw_reply
-                return {'reply': final_reply, 'success': True, 'model': model_name}
-            else:
-                last_error = f'Ollama ({model_name}) tidak memberikan respons'
-        except urllib.error.HTTPError as e:
-            err_body = e.read().decode('utf-8')
-            last_error = f'Ollama API error {e.code}: {err_body}'
-            continue
-        except Exception as e:
-            last_error = f'Gagal menghubungi Ollama ({model_name}): {str(e)}'
-            continue
-
-    return {'error': last_error or 'Semua model Ollama gagal dihubungi'}
+    try:
+        reply_text, model_name = _call_gemini(SYSTEM_PROMPT, contents, temperature=0.7, timeout=120)
+        return {'reply': reply_text, 'success': True, 'model': model_name}
+    except Exception as e:
+        return {'error': str(e)}
 
 
 # ===== AI Report (PPTX) Handler =====
@@ -549,43 +584,25 @@ def _extract_json(text):
 
 
 def handle_ai_report(body):
-    """Generate structured (JSON) report insights for the PPTX generator via local Ollama."""
+    """Generate structured (JSON) report insights for the PPTX generator via Google Gemini."""
     system = body.get('system') or SYSTEM_PROMPT
     prompt = (body.get('prompt') or '').strip()
     if not prompt:
         return {'error': 'Prompt kosong'}
 
-    messages = [
-        {"role": "system", "content": system},
-        {"role": "user", "content": prompt},
-    ]
-
-    last_error = None
-    for model_name in OLLAMA_MODELS:
-        payload = json.dumps({
-            "model": model_name,
-            "messages": messages,
-            "stream": False,
-            "format": "json",
-            "options": {"temperature": 0.4, "num_ctx": 8192},
-        }).encode('utf-8')
-        req = urllib.request.Request(
-            f"{OLLAMA_BASE_URL}/api/chat",
-            data=payload,
-            headers={'Content-Type': 'application/json'},
-            method='POST'
+    contents = [{'role': 'user', 'parts': [{'text': prompt}]}]
+    try:
+        raw, model_name = _call_gemini(
+            system,
+            contents,
+            temperature=0.4,
+            response_mime_type='application/json',
+            timeout=180
         )
-        try:
-            with urllib.request.urlopen(req, timeout=240) as resp:
-                resp_data = json.loads(resp.read().decode('utf-8'))
-            raw = resp_data.get('message', {}).get('content', '')
-            insights = _extract_json(raw)
-            return {'success': True, 'model': model_name, 'insights': insights}
-        except Exception as e:
-            last_error = f'{model_name}: {e}'
-            continue
-
-    return {'error': last_error or 'Semua model Ollama gagal dihubungi'}
+        insights = _extract_json(raw)
+        return {'success': True, 'model': model_name, 'insights': insights}
+    except Exception as e:
+        return {'error': str(e)}
 
 
 # ===== HTTP Server =====
@@ -745,6 +762,7 @@ def main():
             port = int(sys.argv[idx + 1])
 
     masked_key = ('*' * 8 + ODOO_API_KEY[-4:]) if len(ODOO_API_KEY) >= 4 else ('SET' if ODOO_API_KEY else 'NOT SET')
+    masked_gemini = ('*' * 8 + GEMINI_API_KEY[-4:]) if len(GEMINI_API_KEY) >= 4 else ('SET' if GEMINI_API_KEY else 'NOT SET')
 
     # Test Odoo connection on startup
     print('=' * 50)
@@ -755,7 +773,7 @@ def main():
     print('[CONFIG] Database : {}'.format(ODOO_DB or '(belum diatur di .env)'))
     print('[CONFIG] User     : {}'.format(ODOO_USER or '(belum diatur di .env)'))
     print('[CONFIG] API Key  : {}'.format(masked_key))
-    print('[CONFIG] Ollama AI: {} (Models: {})'.format(OLLAMA_BASE_URL, ', '.join(OLLAMA_MODELS)))
+    print('[CONFIG] Gemini AI: {} (Models: {})'.format(masked_gemini, ', '.join(GEMINI_MODELS)))
     print('[CONFIG] Supabase : {}'.format('Configured' if (SUPABASE_URL and SUPABASE_ANON_KEY) else 'Not Configured'))
     print()
 

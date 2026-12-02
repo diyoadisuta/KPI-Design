@@ -3131,9 +3131,13 @@ async function syncFromOdoo() {
       localStorage.setItem('odoo_stages', JSON.stringify(odooStages));
       localStorage.setItem('odoo_designers', JSON.stringify(odooDesigners));
 
-      // Re-fetch updated data.json
-      const dataResp = await fetch('data.json?v=' + Date.now());
-      rawData = await dataResp.json();
+      // Use returned data directly (supports serverless/Netlify), fallback to data.json
+      if (Array.isArray(result.data)) {
+        rawData = result.data;
+      } else {
+        const dataResp = await fetch('data.json?v=' + Date.now());
+        rawData = await dataResp.json();
+      }
 
       const now = new Date().toLocaleString('id-ID');
 
@@ -3811,86 +3815,6 @@ function renderAiMessage(role, text, isTyping = false) {
   return div;
 }
 
-// Direct local Ollama API fallback
-async function callOllamaDirectly(message, context, history = []) {
-  const ollamaUrl = 'http://192.168.1.9:11434/api/chat';
-  const systemPrompt = `Kamu adalah AI Assistant KPI untuk Divisi Design & Layout Prepress (Pra-CTP).
-Tugas:
-1. Menganalisis data KPI (kecepatan kerja, beban kerja designer, lead time)
-2. Mengidentifikasi kendala dalam alur kerja (workflow)
-3. Memberikan rekomendasi konkret sesuai SOP resmi divisi (Versi 2.0)
-4. Menjawab pertanyaan tentang performa atau tahapan produksi
-
-Panduan Jawaban:
-- Bahasa Indonesia natural, profesional, ringkas (maks 300 kata)
-- Berdasarkan data aktual & standar SOP Divisi Desain
-
-Konteks SOP:
-- Ruang Lingkup: File In (Hari ke-0) s/d Lempar File ke CTP
-- 7 Tahapan: File In -> AW -> ACC AW -> ACC Dummy/Digital -> Layout -> Review (QC) -> Lempar CTP
-- 6 Jalur: Jalur A (Standar SLA <=12 hari), Jalur B (Tanpa Dummy), Jalur C (Minta Digital Dulu), Jalur D (Langsung Layout 1-3 hari), Jalur E (Re-Layout 1-3 hari), Jalur F (Manual vs S&R)
-- Target SLA Rata-rata: <= 12 Hari Kerja (Hold time >5 hari dari klien dieksklusi)
-- Zero Reject dari Divisi CTP`;
-
-  const ctxParts = [];
-  if (context.totalTasks !== undefined) ctxParts.push(`Total task aktif: ${context.totalTasks}`);
-  if (context.avgSpeed !== undefined) ctxParts.push(`Rata-rata kecepatan: ${context.avgSpeed} hari`);
-  if (context.designers) {
-    const dList = context.designers.map(d => `  - ${d.name}: ${d.count} task, avg ${d.avgSpeed || '-'} hari`).join('\n');
-    ctxParts.push(`Beban kerja designer:\n${dList}`);
-  }
-  if (context.stageDistribution) {
-    const sList = context.stageDistribution.map(s => `  - ${s.name}: ${s.count} task`).join('\n');
-    ctxParts.push(`Distribusi stage:\n${sList}`);
-  }
-  if (context.workflowAvg) {
-    const wfList = context.workflowAvg.filter(w => w.avg !== null).map(w => `  - ${w.label}: ${w.avg} hari avg (${w.count} data)`).join('\n');
-    ctxParts.push(`Rata-rata durasi workflow:\n${wfList}`);
-  }
-
-  const promptText = `=== DATA KPI SAAT INI ===\n${ctxParts.join('\n\n')}\n\n=== PERTANYAAN USER ===\n${message}`;
-
-  const messages = [
-    { role: 'system', content: systemPrompt },
-    ...history.slice(-4).map(h => ({ role: h.role === 'user' ? 'user' : 'assistant', content: h.text })),
-    { role: 'user', content: promptText }
-  ];
-
-  const models = ['qwen2.5:14b', 'gemma4:12b'];
-  let lastErr = null;
-
-  for (const model of models) {
-    try {
-      const resp = await fetch(ollamaUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          model: model,
-          messages: messages,
-          stream: false,
-          options: {
-            temperature: 0.7
-          }
-        })
-      });
-
-      if (resp.ok) {
-        const resJson = await resp.json();
-        let text = resJson.message?.content;
-        if (text) {
-          text = text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
-          return { reply: text, success: true, model: model };
-        }
-      }
-    } catch (e) {
-      lastErr = e;
-    }
-  }
-  throw new Error(lastErr ? lastErr.message : 'Gagal menghubungi local Ollama API (192.168.1.9:11434)');
-}
-
 // ===== Send Message =====
 async function sendAiMessage(message) {
   if (!message.trim() || aiIsLoading) return;
@@ -3914,31 +3838,19 @@ async function sendAiMessage(message) {
 
   try {
     const context = buildKpiContext();
-    let data;
+    const resp = await fetch('/api/ai/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message,
+        context,
+        history: aiMessageHistory.slice(0, -1).slice(-4)
+      }),
+    });
 
-    try {
-      const resp = await fetch('/api/ai/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message,
-          context,
-          history: aiMessageHistory.slice(0, -1).slice(-4)
-        }),
-      });
-
-      if (resp.ok) {
-        data = await resp.json();
-        if (data.error && !data.reply) {
-          throw new Error(data.error);
-        }
-      } else {
-        throw new Error(`HTTP ${resp.status}`);
-      }
-    } catch (localApiErr) {
-      // Fallback: direct local Ollama API call
-      console.log('Server /api/ai/chat unavailable or errored, falling back to direct Ollama call...', localApiErr);
-      data = await callOllamaDirectly(message, context, aiMessageHistory.slice(0, -1));
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || (data.error && !data.reply)) {
+      throw new Error(data.error || `HTTP ${resp.status}`);
     }
 
     // Remove typing indicator
@@ -3952,7 +3864,7 @@ async function sendAiMessage(message) {
     }
   } catch (err) {
     typingEl.remove();
-    renderAiMessage('assistant', `Gagal menghubungi AI Assistant (Ollama): ${err.message}`);
+    renderAiMessage('assistant', `Gagal menghubungi Gemini AI Assistant: ${err.message}`);
   } finally {
     aiIsLoading = false;
     updateAiStatus('ready');
@@ -4443,7 +4355,7 @@ FORMAT OUTPUT WAJIB JSON DENGAN STRUKTUR:
       }
     }
   } catch (err) {
-    console.warn('Ollama AI report fetch failed or timed out, using analytical fallback:', err);
+    console.warn('Gemini AI report fetch failed or timed out, using analytical fallback:', err);
   }
 
   // Graceful fallback to rule-based insights
@@ -4637,7 +4549,7 @@ async function buildPptxPresentation(criteria, stats, insights) {
   const coverCards = [
     { title: 'DATA DIANALISIS', val: `${stats.total} Project`, sub: `${stats.completed} project selesai`, color: C.CYAN },
     { title: 'RATA-RATA DURASI', val: `${stats.avgSpeed} Hari`, sub: `Target KPI: ≤ ${KPI_TARGETS.speedDays} Hari`, color: C.AMBER },
-    { title: 'AI ANALYTICS', val: criteria.useAi ? 'Ollama AI Active' : 'Statistical Model', sub: `Tone: ${criteria.tone}`, color: C.EMERALD }
+    { title: 'AI ANALYTICS', val: criteria.useAi ? 'Gemini AI Active' : 'Statistical Model', sub: `Tone: ${criteria.tone}`, color: C.EMERALD }
   ];
 
   coverCards.forEach((c, idx) => {
@@ -5217,7 +5129,7 @@ async function handleGeneratePptx() {
     const stats = computeReportStats(records);
 
     // Step 3: Fetch AI Insights
-    updateProgress(65, criteria.useAi ? 'Meminta analisis mendalam dari AI Assistant (Ollama)...' : 'Menyusun narasi analisis berbasis data...');
+    updateProgress(65, criteria.useAi ? 'Meminta analisis mendalam dari Gemini AI Assistant...' : 'Menyusun narasi analisis berbasis data...');
     const insights = await fetchAiReportInsights(criteria, stats);
 
     // Step 4: Build Presentation Slides

@@ -1,0 +1,69 @@
+[build]
+  publish = "."
+  functions = "netlify/functions"
+
+[functions]
+  node_bundler = "esbuild"
+
+# ===== API Routes -> Netlify Serverless Functions =====
+[[redirects]]
+  from = "/api/odoo/sync"
+  to = "/.netlify/functions/odoo-sync"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/odoo/update-task"
+  to = "/.netlify/functions/odoo-update-task"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/odoo/update-dojob"
+  to = "/.netlify/functions/odoo-update-dojob"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/ai/chat"
+  to = "/.netlify/functions/ai-chat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/ai/report"
+  to = "/.netlify/functions/ai-report"
+  status = 200
+  force = true
+
+# ===== Runtime Supabase Config Injection from Netlify Env Vars =====
+[[redirects]]
+  from = "/supabase-config.js"
+  to = "/.netlify/functions/supabase-config"
+  status = 200
+  force = true
+
+# ===== Block Public Access to Backend Scripts & Sensitive Files =====
+[[redirects]]
+  from = "/*.py"
+  to = "/404.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/*.sql"
+  to = "/404.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/*.log"
+  to = "/404.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/.env*"
+  to = "/404.html"
+  status = 404
+  force = true

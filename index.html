@@ -916,14 +916,14 @@
               <div class="guide-block-icon pink"><i class="ri-robot-2-line"></i></div>
               <div>
                 <h3 class="guide-block-title">5. Panduan AI KPI Assistant &amp; Generator Presentasi PPTX</h3>
-                <p class="guide-block-desc">Memanfaatkan kecerdasan buatan lokal (Ollama) untuk konsultasi data KPI dan pembuatan slide laporan manajemen.</p>
+                <p class="guide-block-desc">Memanfaatkan kecerdasan buatan <strong>Google Gemini AI</strong> untuk konsultasi data KPI dan pembuatan slide laporan manajemen.</p>
               </div>
             </div>
 
             <div class="guide-kpi-grid">
               <div class="guide-feature-card">
                 <div class="guide-feature-top">
-                  <span class="guide-feature-badge cyan"><i class="ri-chat-smile-3-line"></i> AI Chat Assistant (Ollama)</span>
+                  <span class="guide-feature-badge cyan"><i class="ri-chat-smile-3-line"></i> AI Chat Assistant (Gemini AI)</span>
                   <button type="button" class="guide-jump-btn" onclick="toggleAiPanel()">Buka Chat AI <i class="ri-chat-3-line"></i></button>
                 </div>
                 <h4>Konsultasi &amp; Analisis Bottleneck Otomatis</h4>
@@ -976,7 +976,7 @@
                   <i class="ri-arrow-down-s-line guide-faq-arrow"></i>
                 </button>
                 <div class="guide-faq-answer">
-                  Fitur <strong>Sync Odoo</strong> dan <strong>Simpan ke Odoo</strong> membutuhkan server lokal Python (<code>python server.py</code>) yang berjalan dan terhubung ke jaringan lokal server Odoo (<code>192.168.1.102:10014</code>). Pastikan aplikasi dibuka melalui alamat <code>http://localhost:8000</code> dan komputer Anda berada di jaringan kantor yang sama. Jika sedang bekerja secara <em>offline</em> di luar jaringan, dashboard akan tetap berjalan normal menggunakan data dari <strong>Supabase Database</strong> atau file <code>data.json</code> / Excel.
+                  Fitur <strong>Sync Odoo</strong> dan <strong>Simpan ke Odoo</strong> menggunakan endpoint backend (Netlify Functions saat di-hosting di Netlify, atau <code>python server.py</code> saat dijalankan lokal) dengan kredensial yang dikonfigurasi di <strong>Environment Variables / <code>.env</code></strong> (<code>ODOO_URL</code>, <code>ODOO_DB</code>, <code>ODOO_USER</code>, <code>ODOO_API_KEY</code>). Jika koneksi ke Odoo sedang terganggu, dashboard tetap berjalan normal menggunakan data dari <strong>Supabase Database</strong> atau file <code>data.json</code> / Excel.
                 </div>
               </div>
 
@@ -1002,11 +1002,11 @@
 
               <div class="guide-faq-item">
                 <button type="button" class="guide-faq-question">
-                  <span><i class="ri-robot-2-line"></i> Mengapa AI Assistant menampilkan pesan gagal menghubungi Ollama?</span>
+                  <span><i class="ri-robot-2-line"></i> Mengapa AI Assistant menampilkan pesan gagal menghubungi Gemini AI?</span>
                   <i class="ri-arrow-down-s-line guide-faq-arrow"></i>
                 </button>
                 <div class="guide-faq-answer">
-                  AI KPI Assistant menggunakan layanan model bahasa lokal (<strong>Ollama</strong> — <code>qwen2.5:14b</code> / <code>gemma4:12b</code>) pada alamat <code>http://192.168.1.9:11434</code>. Jika server AI lokal sedang mati atau tidak terjangkau, fitur chat AI tidak dapat membalas pesan. Namun, Anda <strong>tetap dapat membuat laporan PPTX</strong> dengan menghilangkan centang pada opsi <em>"Gunakan analisis AI (Ollama)"</em> di bagian bawah modal PPTX.
+                  AI KPI Assistant menggunakan layanan <strong>Google Gemini API</strong> yang dikonfigurasi melalui Environment Variable <code>GEMINI_API_KEY</code>. Pastikan <code>GEMINI_API_KEY</code> sudah diisi di file <code>.env</code> (lokal) atau pada pengaturan <em>Environment Variables</em> di dashboard Netlify dan kuota API tersedia. Anda <strong>tetap dapat membuat laporan PPTX</strong> tanpa AI dengan menghilangkan centang pada opsi <em>"Gunakan analisis AI (Gemini)"</em> di bagian bawah modal PPTX.
                 </div>
               </div>
             </div>
@@ -1153,7 +1153,7 @@
         <div>
           <div class="ai-header-name">KPI Assistant</div>
           <div class="ai-header-status" id="aiStatus">
-            <span class="ai-status-dot"></span> Siap membantu (Ollama)
+            <span class="ai-status-dot"></span> Siap membantu (Gemini AI)
           </div>
         </div>
       </div>
@@ -1172,7 +1172,7 @@
     <div class="ai-chat-messages" id="aiChatMessages">
       <div class="ai-welcome">
         <div class="ai-welcome-icon"><i class="ri-sparkling-2-line"></i></div>
-        <div class="ai-welcome-text">Hai! Saya AI Assistant KPI Divisi Design (Ollama Local: qwen2.5:14b). Saya bisa membantu analisis data, temukan bottleneck, dan berikan saran efisiensi.</div>
+        <div class="ai-welcome-text">Hai! Saya AI Assistant KPI Divisi Design (Google Gemini AI). Saya bisa membantu analisis data, temukan bottleneck, dan berikan saran efisiensi.</div>
       </div>
     </div>
 
@@ -1279,7 +1279,7 @@
       </div>
 
       <div class="pptx-footer">
-        <label class="pptx-check pptx-noai"><input type="checkbox" id="pptxUseAi" checked> Gunakan analisis AI (Ollama)</label>
+        <label class="pptx-check pptx-noai"><input type="checkbox" id="pptxUseAi" checked> Gunakan analisis AI (Gemini)</label>
         <div class="pptx-footer-actions">
           <button class="pptx-btn secondary" id="pptxCancel">Batal</button>
           <button class="pptx-btn primary" id="pptxGenerate"><i class="ri-sparkling-2-line"></i> Generate PPTX</button>
@@ -1289,7 +1289,7 @@
   </div>
 
   <script src="supabase-config.js"></script>
-  <script src="app.js?v=30"></script>
+  <script src="app.js?v=31"></script>
 </body>
 
 </html>
