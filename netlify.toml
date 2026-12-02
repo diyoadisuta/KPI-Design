@@ -2,6 +2,11 @@
   publish = "."
   functions = "netlify/functions"
 
+[build.environment]
+  # Hanya abaikan variabel konfigurasi non-rahasia dari false-positive secrets scan;
+  # ODOO_API_KEY, GEMINI_API_KEY, dan SUPABASE_ANON_KEY tetap dipindai penuh oleh Netlify.
+  SECRETS_SCAN_OMIT_KEYS = "SERVER_PORT,ODOO_URL,ODOO_DB,ODOO_USER,ODOO_PROJECT_ID,ODOO_DATE_FROM,GEMINI_MODELS,SUPABASE_TABLE,SUPABASE_URL"
+
 [functions]
   node_bundler = "esbuild"
 
