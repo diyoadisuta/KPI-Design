@@ -45,19 +45,34 @@ Dokumen ini merupakan panduan pengetahuan dan aturan operasional (SOP) untuk asi
 
 ---
 
-### 4. Standar Waktu (SLA) & Rumus Perhitungan KPI
-$$\text{Total Lead Time KPI} = \text{Tanggal Lempar File ke CTP} - \text{Tanggal File In}$$
+### 4. Standar Waktu (SLA) & Rumus Perhitungan KPI (Kebijakan 2027)
+$$\text{Gross Lead Time} = \text{Hari Kerja}(\text{File In} \rightarrow \text{Lempar File ke CTP})$$
+$$\text{Net Internal} = \text{Gross Lead Time} - \text{Waktu Tunggu Klien (ACC AW + ACC Digital + ACC Dummy)}$$
 
-* **Target SLA Utama:** Rata-rata total waktu pengerjaan **$\le 12$ Hari Kerja**.
+* **Jam Kerja Operasional Primaprint:**
+  - **Senin – Jumat:** `08:00 – 17:00` (**9 jam** = `1,0` hari kerja).
+  - **Sabtu:** `08:00 – 13:00` (**5 jam** $\approx$ `0,6` hari kerja).
+  - **Minggu & Tanggal Merah Kantor:** `0 jam` (Libur — dikelola melalui fitur **Kalender Libur** di dashboard).
+* **Target SLA Utama (Tanpa Penalti Kuota 16 Project/Bulan):**
+  - **Mode Net Internal (Default):** Rata-rata kecepatan murni internal **$\le 8$ Hari Kerja**.
+  - **Mode Gross:** Rata-rata total waktu pengerjaan ujung-ke-ujung **$\le 12$ Hari Kerja**.
+  - Pemantauan selalu menampilkan **Rata-rata (Mean)** berdampingan bersama **Median** agar outlier $> 30$ hari tidak mendistorsi performa.
+* **Sistem Poin Kontribusi (`Tier Produk A/B/C × Kategori Job`):**
+  - Menggantikan penalti kuota `≥ 16 project/bulan` dengan metrik produktivitas berbasis kompleksitas: $\text{Poin} = \text{Poin Tier} \times \text{Pengali Job}$.
+  - **Tier Produk** (dapat disesuaikan di dashboard lewat *Tier Produk*): **Tier A (Kompleks = `3,0` pt)** untuk Paperbag/Dus/Buku/Booklet/Kal Meja, **Tier B (Menengah = `2,0` pt)** untuk Stiker/Amplop/Brosur/Kartu/Hang Tag/Label/Sleeve, **Tier C (Ringan = `1,0` pt)** untuk Etiket/Inner/Nota/Flyer/Service Lain.
+  - **Pengali Kategori Job:** Order Baru **`1,5×`**, Repeat Perubahan **`1,0×`**, Repeat (tanpa perubahan) **`0,6×`**, Tanpa Tag **`1,0×`**.
+* **Pemisahan Waktu Tunggu Klien (Full Net Internal / Opsi A):** Seluruh durasi menunggu persetujuan klien/marketing (`Send AW → ACC AW`, `Send Digital → ACC Digital`, `Send Dummy → ACC Dummy`) otomatis dipisahkan dari durasi kerja murni designer dan ditampilkan transparan sebagai metrik tersendiri.
+* **Kategori Baru 2027 (`Desain dari Prima` → `Desain Prima Selesai`):** Layanan pembuatan desain kreatif dari nol saat customer belum memiliki file/artwork. Dipantau pada panel tracking terpisah (**non-bobot / tidak memengaruhi skor penilaian KPI Prepress**).
 * **Alokasi Distribusi Waktu (Jalur A):**
   - File In & AW Awal: **2 – 3 Hari**
   - Revisi & ACC AW: **3 – 4 Hari**
   - Pembuatan & ACC Dummy/Digital: **2 – 3 Hari**
   - Layout (Manual / S&R): **1 – 2 Hari**
   - Review (QC) & Lempar CTP: **0.5 – 1 Hari**
-  - Total Target: **12 Hari Kerja**
-* **Aturan Hold / Freeze Time:** Jika keterlambatan disebabkan klien/marketing menahan ACC $> 5$ hari, masa tunggu tersebut dicatat sebagai faktor pengurang (*hold time*) keterlambatan tim desain.
+  - Total Target Gross: **$\le 12$ Hari Kerja**
 * **Zero Reject CTP:** File tidak boleh dikembalikan dari CTP akibat kesalahan internal prepress.
 
 ---
-Dokumen referensi lengkap tersimpan di: [docs/sop_workflow_divisi_desain_layout_pra_ctp.md](file:///c:/Users/user/Documents/KPIDesign/KPIDesign%20-%20upgraded/docs/sop_workflow_divisi_desain_layout_pra_ctp.md)
+Dokumen referensi lengkap tersimpan di:
+- [docs/sop_workflow_divisi_desain_layout_pra_ctp.md](file:///c:/Users/user/Documents/KPIDesign/KPIDesign%20-%20upgraded/docs/sop_workflow_divisi_desain_layout_pra_ctp.md)
+- [docs/kb_primaprint_sync.md](file:///c:/Users/user/Documents/KPIDesign/KPIDesign%20-%20upgraded/docs/kb_primaprint_sync.md) *(Sinkronisasi Outline Knowledge Base `kb.primaprint.co.id`: SOP Prepress, Checklist Review Job Design Cetak F4, SOP Tool AI, Ide & Solusi, Notulensi Rapat Design)*

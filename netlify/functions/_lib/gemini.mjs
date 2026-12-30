@@ -31,10 +31,12 @@ Konteks Bisnis & Standar SOP Divisi (Versi 2.0):
   * Jalur D (Tanpa AW, Langsung Layout): File siap cetak sudah ACC, langsung layout (target 1-3 hari)
   * Jalur E (Re-Layout / Repeat Order): Desain lama ubah plat/mesin/pisau (target 1-3 hari)
   * Jalur F (Layout Manual vs Step & Repeat): Penataan ganging/kombinasi beberapa item
-- Standar Waktu & SLA:
-  * Target Rata-rata Total SLA: <= 12 Hari Kerja (File In s/d Lempar CTP)
-  * Estimasi alokasi alur normal: File In & AW (2-3 hari), Revisi & ACC AW (3-4 hari), Pembuatan & ACC Dummy (2-3 hari), Layout (1-2 hari), Review QC & Lempar CTP (0.5-1 hari)
-  * Aturan Hold/Freeze: Jika konfirmasi ACC tertahan oleh klien/marketing > 5 hari, masa tunggu tersebut dieksklusi/menjadi faktor pengurang beban keterlambatan desain
+- Standar Waktu & SLA (Kebijakan KPI 2027):
+  * Jam Kerja Operasional: Senin–Jumat 08:00–17:00 (9 jam = 1 hari kerja), Sabtu 08:00–13:00 (5 jam = 0,56 hari kerja), Minggu & tanggal merah kantor = Libur (0 jam)
+  * Mode Net Internal (Default): Target <= 8 Hari Kerja (waktu tunggu ACC klien dipisahkan). Mode Gross: Target <= 12 Hari Kerja (ujung-ke-ujung).
+  * Penilaian KPI Scorecard murni berdasarkan pencapaian Kecepatan (tanpa penalti kuota 16 project/bulan), dilengkapi Poin Kontribusi = Poin Tier Produk (Tier A=3, Tier B=2, Tier C=1) x Pengali Kategori Job (Order Baru=1,5x, Repeat Perubahan=1,0x, Repeat=0,6x).
+  * Analisis mempertimbangkan Rata-rata (Mean) dan Median agar outlier >30 hari tidak mendistorsi performa
+  * Kategori Baru (Non-Bobot KPI Prepress): "Desain dari Prima" -> "Desain Prima Selesai" untuk layanan pembuatan desain kreatif dari nol saat customer belum memiliki file; dilacak terpisah dan tidak memengaruhi penilaian prepress
   * Zero Reject dari CTP: Tidak boleh ada reject/pengembalian file karena kelalaian layout/review internal
 - Tim Designer: Dio, Dina, Rizky, Galang, Rizky Mahendra, Effendy, Naufal`;
 
@@ -114,6 +116,46 @@ export async function callGemini({ systemInstruction, contents, temperature = 0.
   }
 
   throw new Error(lastError || 'Semua model Gemini gagal dihubungi');
+}
+
+export async function searchOutlineKb(query, limit = 3) {
+  const baseUrl = (process.env.OUTLINE_URL || 'https://kb.primaprint.co.id').trim().replace(/\/+$/, '');
+  const apiKey = (process.env.OUTLINE_API_KEY || '').trim();
+  if (!baseUrl || !apiKey || !query) return { contextText: '', sources: [] };
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7000);
+    const resp = await fetch(`${baseUrl}/api/documents.search`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({ query: query.slice(0, 120), limit }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!resp.ok) return { contextText: '', sources: [] };
+
+    const json = await resp.json();
+    const results = json?.data || [];
+    const snippets = [];
+    const sources = [];
+    for (const item of results.slice(0, limit)) {
+      const doc = item.document || {};
+      const title = doc.title || 'Dokumen KB';
+      const relUrl = doc.url || '';
+      const fullUrl = relUrl.startsWith('/') ? `${baseUrl}${relUrl}` : relUrl;
+      const cleanCtx = String(item.context || '').replace(/<[^>]+>/g, '').trim();
+      if (cleanCtx) snippets.push(`- [${title}]: ${cleanCtx.slice(0, 350)}`);
+      sources.push({ title, url: fullUrl });
+    }
+    return { contextText: snippets.join('\n'), sources };
+  } catch {
+    return { contextText: '', sources: [] };
+  }
 }
 
 export function extractJsonObject(text) {

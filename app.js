@@ -14,12 +14,224 @@ let charts = {};
 let inactiveDesigners = new Set(); // Stores lowercase names of inactive designers
 let dataSource = 'loading'; // 'supabase', 'json', 'error'
 let skipReview = false; // When true, speed = File In → CTP only (no Review fallback)
+let kpiMode = 'net'; // 'net' = Full Net Internal (minus Client Wait), 'gross' = Total Lead Time (target ≤ 12 hr)
+let officeHolidays = []; // Array of { date: 'YYYY-MM-DD', label: string }
+let officeHolidaySet = new Set();
 
-// ===== KPI Standard Targets =====
+// ===== KPI Standard Targets (Kebijakan 2027: Net Internal vs Gross, Tanpa Penalti Kuota 16 prj/bln) =====
 const KPI_TARGETS = {
-  speedDays: 12,       // Standard on target: ≤ 12 hari
-  projectsPerMonth: 16 // Standard on target: ≥ 16 project per bulan
+  netSpeedDays: 8,    // Target Net Internal: ≤ 8 hari kerja
+  grossSpeedDays: 12, // Target Gross: ≤ 12 hari kerja
+  speedDays: 8        // Alias dinamis (disesuaikan via getActiveSpeedTarget())
 };
+
+let cmsAdminUnlocked = false;
+let workingHoursConfig = {
+  weekdayStart: 8,
+  weekdayEnd: 17,
+  satStart: 8,
+  satEnd: 13,
+};
+let statusThresholds = {
+  fastMax: 3,
+  slowMin: 14,
+};
+let policyConfig = {
+  enabled: false,
+  title: 'Kebijakan KPI 2027 Aktif',
+  text: 'Target Net Internal ≤ 8 hari kerja, Gross ≤ 12 hari kerja. Poin Kontribusi menggunakan Tier Produk (A/B/C) × Kategori Job.',
+};
+
+function getActiveSpeedTarget() {
+  return kpiMode === 'net' ? KPI_TARGETS.netSpeedDays : KPI_TARGETS.grossSpeedDays;
+}
+
+// ===== Sistem Poin Kontribusi: Tier Produk (A/B/C) × Pengali Kategori Job =====
+const TIER_BASE_POINTS = { A: 3.0, B: 2.0, C: 1.0 };
+
+const JOB_CATEGORY_MULTIPLIER = {
+  'Order Baru': 1.5,
+  'Repeat Perubahan': 1.0,
+  'Repeat': 0.6,
+  'Standar': 1.0,
+};
+
+const DEFAULT_PRODUCT_TIERS = {
+  // Tier A — Kompleks (3.0 pt): struktur die-line/packaging/multi-halaman
+  'paperbag': 'A',
+  'dus obat': 'A',
+  'dus lain': 'A',
+  'dus kosmetik': 'A',
+  'dus kue': 'A',
+  'dus makanan': 'A',
+  'kal meja': 'A',
+  'kalender': 'A',
+  'booklet': 'A',
+  'buku': 'A',
+  'katalog': 'A',
+  'hardbox': 'A',
+  'box': 'A',
+  // Tier B — Menengah (2.0 pt): finishing/lipat/ganging/variasi
+  'stiker': 'B',
+  'amplop': 'B',
+  'brosur': 'B',
+  'kartu': 'B',
+  'hang tag': 'B',
+  'label': 'B',
+  'sleeve': 'B',
+  'map': 'B',
+  'poster': 'B',
+  'voucher': 'B',
+  // Tier C — Ringan / Standar (1.0 pt): datar/cepat
+  'etiket': 'C',
+  'inner': 'C',
+  'service lain': 'C',
+  'nota': 'C',
+  'flyer': 'C',
+  'kop': 'C',
+  'kwitansi': 'C',
+};
+
+let productTierMap = { ...DEFAULT_PRODUCT_TIERS };
+
+function getProductTier(title) {
+  const key = (title || '').trim().toLowerCase();
+  if (!key) return 'C';
+  if (productTierMap[key]) return productTierMap[key];
+  // Partial keyword fallback for similar product names
+  if (key.includes('dus') || key.includes('paperbag') || key.includes('hardbox') || key.includes('buku') || key.includes('booklet') || key.includes('katalog') || key.includes('kal meja') || key.includes('kalender')) {
+    return 'A';
+  }
+  if (key.includes('stiker') || key.includes('amplop') || key.includes('brosur') || key.includes('kartu') || key.includes('hang tag') || key.includes('label') || key.includes('sleeve')) {
+    return 'B';
+  }
+  return 'C';
+}
+
+function getJobCategory(r) {
+  const tagsLower = (r.tags || '').toLowerCase();
+  if (r.manufactureRepeatPerubahan || tagsLower.includes('perubahan')) return 'Repeat Perubahan';
+  if (r.manufactureBaru || tagsLower.includes('baru')) return 'Order Baru';
+  if (r.manufactureRepeat || tagsLower.includes('repeat')) return 'Repeat';
+  return 'Standar';
+}
+
+function computeContributionPoints(r) {
+  const tier = getProductTier(r.title);
+  const category = getJobCategory(r);
+  const base = TIER_BASE_POINTS[tier] || 1.0;
+  const mult = JOB_CATEGORY_MULTIPLIER[category] || 1.0;
+  return {
+    tier,
+    category,
+    points: Math.round(base * mult * 10) / 10,
+  };
+}
+
+// ===== Primaprint Working Hours Engine (Sen-Jum 08:00-17:00 = 9j, Sab 08:00-13:00 = 5j, Minggu & Tanggal Merah = Libur) =====
+const PRESET_HOLIDAYS_2026 = [
+  { date: '2026-01-01', label: 'Tahun Baru 2026 Masehi' },
+  { date: '2026-01-16', label: 'Isra Mikraj Nabi Muhammad SAW' },
+  { date: '2026-02-17', label: 'Tahun Baru Imlek 2577' },
+  { date: '2026-03-19', label: 'Hari Suci Nyepi' },
+  { date: '2026-03-20', label: 'Idul Fitri 1447 H (Hari 1)' },
+  { date: '2026-03-21', label: 'Idul Fitri 1447 H (Hari 2)' },
+  { date: '2026-04-03', label: 'Wafat Yesus Kristus' },
+  { date: '2026-05-01', label: 'Hari Buruh Internasional' },
+  { date: '2026-05-14', label: 'Kenaikan Yesus Kristus' },
+  { date: '2026-05-27', label: 'Idul Adha 1447 H' },
+  { date: '2026-05-31', label: 'Hari Raya Waisak' },
+  { date: '2026-06-01', label: 'Hari Lahir Pancasila' },
+  { date: '2026-06-16', label: 'Tahun Baru Islam 1448 H' },
+  { date: '2026-08-17', label: 'Hari Kemerdekaan RI' },
+  { date: '2026-08-25', label: 'Maulid Nabi Muhammad SAW' },
+  { date: '2026-12-25', label: 'Hari Raya Natal' },
+];
+
+const PRESET_HOLIDAYS_2027 = [
+  { date: '2027-01-01', label: 'Tahun Baru 2027 Masehi' },
+  { date: '2027-01-05', label: 'Isra Mikraj Nabi Muhammad SAW' },
+  { date: '2027-02-06', label: 'Tahun Baru Imlek 2578' },
+  { date: '2027-03-08', label: 'Hari Suci Nyepi' },
+  { date: '2027-03-10', label: 'Idul Fitri 1448 H (Hari 1)' },
+  { date: '2027-03-11', label: 'Idul Fitri 1448 H (Hari 2)' },
+  { date: '2027-03-26', label: 'Wafat Yesus Kristus' },
+  { date: '2027-05-01', label: 'Hari Buruh Internasional' },
+  { date: '2027-05-06', label: 'Kenaikan Yesus Kristus' },
+  { date: '2027-05-17', label: 'Idul Adha 1448 H' },
+  { date: '2027-05-20', label: 'Hari Raya Waisak' },
+  { date: '2027-06-01', label: 'Hari Lahir Pancasila' },
+  { date: '2027-06-06', label: 'Tahun Baru Islam 1449 H' },
+  { date: '2027-08-15', label: 'Maulid Nabi Muhammad SAW' },
+  { date: '2027-08-17', label: 'Hari Kemerdekaan RI' },
+  { date: '2027-12-25', label: 'Hari Raya Natal' },
+];
+
+function formatLocalDateKey(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * Hitung durasi dalam Hari Kerja Primaprint:
+ * - Senin–Jumat: 08:00–17:00 (9 jam kerja = 1.00 hari kerja)
+ * - Sabtu:       08:00–13:00 (5 jam kerja = 5/9 ≈ 0.56 hari kerja)
+ * - Minggu & Tanggal Merah Kantor: 0 jam kerja (libur)
+ */
+function calculateWorkingDays(startInput, endInput) {
+  if (!startInput || !endInput) return null;
+  const start = startInput instanceof Date ? startInput : new Date(startInput);
+  const end = endInput instanceof Date ? endInput : new Date(endInput);
+  if (isNaN(start.getTime()) || isNaN(end.getTime())) return null;
+
+  // Pertahankan deteksi anomali (selisih negatif)
+  if (end < start) {
+    const negDays = (end - start) / (1000 * 60 * 60 * 24);
+    return Math.round(negDays * 10) / 10;
+  }
+
+  let totalWorkHours = 0;
+  const cur = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+  const lastDay = new Date(end.getFullYear(), end.getMonth(), end.getDate());
+  let guard = 0;
+
+  const standardDayHours = Math.max(1, (workingHoursConfig.weekdayEnd || 17) - (workingHoursConfig.weekdayStart || 8));
+
+  while (cur <= lastDay && guard < 1500) {
+    guard++;
+    const dow = cur.getDay(); // 0=Min, 6=Sab
+    const dateKey = formatLocalDateKey(cur);
+
+    if (dow !== 0 && !officeHolidaySet.has(dateKey)) {
+      const workStartHour = dow === 6 ? (workingHoursConfig.satStart ?? 8) : (workingHoursConfig.weekdayStart ?? 8);
+      const workEndHour = dow === 6 ? (workingHoursConfig.satEnd ?? 13) : (workingHoursConfig.weekdayEnd ?? 17);
+      if (workEndHour > workStartHour) {
+        const dayStart = new Date(cur.getFullYear(), cur.getMonth(), cur.getDate(), workStartHour, 0, 0, 0);
+        const dayEnd = new Date(cur.getFullYear(), cur.getMonth(), cur.getDate(), workEndHour, 0, 0, 0);
+
+        const segStart = start > dayStart ? start : dayStart;
+        const segEnd = end < dayEnd ? end : dayEnd;
+        if (segEnd > segStart) {
+          totalWorkHours += (segEnd - segStart) / (1000 * 60 * 60);
+        }
+      }
+    }
+    cur.setDate(cur.getDate() + 1);
+  }
+
+  // 1 hari kerja standar = jam kerja Senin-Jumat (default 9 jam)
+  return Math.round((totalWorkHours / standardDayHours) * 10) / 10;
+}
+
+function calcMedian(values) {
+  if (!values || values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const med = sorted.length % 2 !== 0 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  return Math.round(med * 10) / 10;
+}
 
 // Designer color map
 const designerColors = {
@@ -144,6 +356,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   loadUpdateTimestamp();
   loadInactiveDesigners();
   loadSkipReviewSetting();
+  loadKpiModeSetting();
+  initHolidayCalendar();
+  initTierConfigModal();
+  await loadCmsSettingsFromSupabase();
+  initCmsModule();
   loadOdooMetadata();
 
   // Try loading from Supabase first, fallback to data.json
@@ -174,7 +391,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         rawData = allData.map(mapDbToJs);
         dataSource = 'supabase';
         loadedFromSupabase = true;
-        processAndRender(rawData);
+        localStorage.setItem('kpi_last_odoo_sync_ts', String(Date.now()));
+      processAndRender(rawData);
         updateDataTimestamp(`Supabase Database (${rawData.length} records)`);
         updateDbStatus('connected');
         console.log(`[OK] Loaded ${rawData.length} records from Supabase`);
@@ -197,6 +415,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (!resp.ok) throw new Error('data.json not found');
       rawData = await resp.json();
       dataSource = 'json';
+      localStorage.setItem('kpi_last_odoo_sync_ts', String(Date.now()));
       processAndRender(rawData);
 
       if (!localStorage.getItem('kpi_update_time')) {
@@ -220,6 +439,15 @@ document.addEventListener('DOMContentLoaded', async () => {
   }, 600);
 
   setupEventListeners();
+
+  // Auto-sync Odoo di background dengan cooldown 15 menit agar tidak membebani server/Supabase
+  const ODOO_AUTO_SYNC_COOLDOWN_MS = 15 * 60 * 1000;
+  const lastSyncTs = Number(localStorage.getItem('kpi_last_odoo_sync_ts') || '0');
+  if (Date.now() - lastSyncTs > ODOO_AUTO_SYNC_COOLDOWN_MS) {
+    setTimeout(() => {
+      syncFromOdoo({ silent: true });
+    }, 900);
+  }
 });
 
 // ===== Event Listeners =====
@@ -278,7 +506,7 @@ function setupEventListeners() {
   // Odoo Sync button
   const odooSyncBtn = document.getElementById('odooSyncBtn');
   if (odooSyncBtn) {
-    odooSyncBtn.addEventListener('click', syncFromOdoo);
+    odooSyncBtn.addEventListener('click', () => syncFromOdoo({ silent: false }));
   }
 
   // Kanban search
@@ -627,6 +855,7 @@ function parseExcelFile(file) {
       }));
 
       document.getElementById('uploadOverlay').classList.remove('active');
+      localStorage.setItem('kpi_last_odoo_sync_ts', String(Date.now()));
       processAndRender(rawData);
 
       // Upload to Supabase if available
@@ -664,12 +893,52 @@ function toISO(val) {
 }
 
 // ===== Data Processing =====
+function recomputeRecordMetrics(r) {
+  const fileIn = r.fileIn ? new Date(r.fileIn) : null;
+  const ctp = r.lemparFileKeCTP ? new Date(r.lemparFileKeCTP) : null;
+  const review = r.review ? new Date(r.review) : null;
+  const endDate = skipReview ? ctp : (ctp || review);
+
+  // 1. Gross Working Days (File In -> CTP/Review)
+  const gross = (fileIn && endDate) ? calculateWorkingDays(fileIn, endDate) : null;
+  r.grossSpeed = gross;
+
+  // 2. Client Wait Working Days (Send AW->ACC AW + Send Digital->ACC Digital + Send Dummy->ACC Dummy)
+  const wAW = Math.max(0, calculateWorkingDays(r.sendAWkeCust, r.accAWdariCust) || 0);
+  const wDig = Math.max(0, calculateWorkingDays(r.sendDigitalKeCust, r.accDigitalDariCust) || 0);
+  const wDum = Math.max(0, calculateWorkingDays(r.sendDummy, r.accDummyDariCust) || 0);
+  const totalWait = Math.round((wAW + wDig + wDum) * 10) / 10;
+  r.clientWaitDays = totalWait;
+
+  // 3. Full Net Internal Working Days (Opsi A)
+  if (gross === null) {
+    r.netSpeed = null;
+  } else if (gross < 0) {
+    r.netSpeed = gross; // Preserve negative anomaly
+  } else {
+    r.netSpeed = Math.round(Math.max(0, gross - totalWait) * 10) / 10;
+  }
+
+  // 4. Active speed follows selected KPI Mode (Net Internal vs Gross)
+  r.speed = kpiMode === 'net' ? r.netSpeed : r.grossSpeed;
+  r.speedStatus = getSpeedStatus(r.speed, r);
+
+  // 5. Kategori Baru 2027: Desain dari Prima -> Desain Prima Selesai (Tracking Terpisah, Non-Bobot Prepress)
+  r.isPrimaDesign = !!(r.desainDariPrima || r.desainPrimaSelesai);
+  r.primaDesignDays = (r.desainDariPrima && r.desainPrimaSelesai)
+    ? calculateWorkingDays(r.desainDariPrima, r.desainPrimaSelesai)
+    : null;
+
+  // 6. Sistem Poin Kontribusi (Tier Produk A/B/C × Pengali Kategori Job)
+  const contrib = computeContributionPoints(r);
+  r.productTier = contrib.tier;
+  r.jobCategory = contrib.category;
+  r.contributionPoints = contrib.points;
+}
+
 function processAndRender(data) {
-  // Compute speed for each record
-  data.forEach(r => {
-    r.speed = computeSpeed(r);
-    r.speedStatus = getSpeedStatus(r.speed, r);
-  });
+  // Compute working-day Gross, Client Wait, Net Internal, & Desain dari Prima metrics
+  data.forEach(r => recomputeRecordMetrics(r));
 
   populateFilters(data);
   applyFilters();
@@ -679,19 +948,8 @@ function processAndRender(data) {
 }
 
 function computeSpeed(record) {
-  const fileIn = record.fileIn ? new Date(record.fileIn) : null;
-  const ctp = record.lemparFileKeCTP ? new Date(record.lemparFileKeCTP) : null;
-  const review = record.review ? new Date(record.review) : null;
-
-  if (!fileIn) return null;
-
-  // When skipReview is ON, only use CTP date (no Review fallback)
-  const endDate = skipReview ? ctp : (ctp || review);
-  if (!endDate) return null;
-
-  const diffMs = endDate - fileIn;
-  const diffDays = diffMs / (1000 * 60 * 60 * 24);
-  return Math.round(diffDays * 10) / 10;
+  recomputeRecordMetrics(record);
+  return record.speed;
 }
 
 function getSpeedStatus(speed, record) {
@@ -702,8 +960,8 @@ function getSpeedStatus(speed, record) {
     return 'no-data';
   }
   if (speed < 0) return 'anomaly';
-  if (speed <= 3) return 'fast';
-  if (speed > 14) return 'slow';
+  if (speed <= statusThresholds.fastMax) return 'fast';
+  if (speed > statusThresholds.slowMin) return 'slow';
   return 'normal';
 }
 
@@ -789,6 +1047,7 @@ function applyFilters() {
       if (status === 'slow' && r.speedStatus !== 'slow') return false;
       if (status === 'normal' && r.speedStatus !== 'normal') return false;
       if (status === 'progress' && r.speedStatus !== 'progress') return false;
+      if (status === 'prima-design' && !r.isPrimaDesign) return false;
     }
     if (search) {
       const haystack = `${r.title} ${r.customer} ${r.productDescription} ${r.design} ${r.stage}`.toLowerCase();
@@ -822,8 +1081,16 @@ function resetFilters() {
 // ===== Summary Cards =====
 function updateSummaryCards(data) {
   const totalProjects = data.length;
-  const speeds = data.filter(r => r.speed !== null && r.speed >= 0).map(r => r.speed);
+  const validRecords = data.filter(r => r.speed !== null && r.speed >= 0);
+  const speeds = validRecords.map(r => r.speed);
   const avgSpeed = speeds.length > 0 ? (speeds.reduce((a, b) => a + b, 0) / speeds.length) : 0;
+  const medSpeed = calcMedian(speeds);
+
+  const grossVals = validRecords.filter(r => r.grossSpeed !== null && r.grossSpeed >= 0).map(r => r.grossSpeed);
+  const avgGross = grossVals.length > 0 ? Math.round((grossVals.reduce((a, b) => a + b, 0) / grossVals.length) * 10) / 10 : 0;
+  const waitVals = validRecords.map(r => r.clientWaitDays || 0);
+  const avgWait = waitVals.length > 0 ? Math.round((waitVals.reduce((a, b) => a + b, 0) / waitVals.length) * 10) / 10 : 0;
+
   const activeDesigners = new Set(data.filter(r => r.design && r.design !== 'False').map(r => r.design)).size;
   const anomalies = data.filter(r => r.speedStatus === 'anomaly').length;
 
@@ -834,9 +1101,10 @@ function updateSummaryCards(data) {
 
   document.getElementById('totalProjectsSub').textContent =
     data.length === rawData.length ? 'dari semua data' : `dari ${rawData.length} total data`;
-  const modeLabel = skipReview ? 'File In → CTP only' : 'File In → CTP/Review';
+  const kpiLabel = kpiMode === 'net' ? 'Net Internal' : 'Gross';
+  const medText = medSpeed !== null ? `Median ${medSpeed} hr` : 'Median —';
   document.getElementById('avgSpeedSub').textContent =
-    `${modeLabel} • ${speeds.length} data valid`;
+    `${kpiLabel} • ${medText} • Gross ${avgGross} hr • Tunggu Klien ${avgWait} hr`;
 }
 
 function animateCounter(id, target, suffix = '', decimals = 0) {
@@ -1249,18 +1517,18 @@ function updateProductTypeChart(data) {
 }
 
 function updateWorkflowAnalysis(data) {
-  // Returns { avg, count, records[] } for each stage transition
+  // Returns { avg, median, count, records[] } using Primaprint Working Days
   const getStageStats = (startKey, endKey) => {
     const records = [];
     data.forEach(r => {
       const start = r[startKey] ? new Date(r[startKey]) : null;
       const end = r[endKey] ? new Date(r[endKey]) : null;
       if (!start || !end) return;
-      const diff = (end - start) / (1000 * 60 * 60 * 24);
-      if (diff < 0) return;
+      const diff = calculateWorkingDays(start, end);
+      if (diff === null || diff < 0) return;
       records.push({
         r,
-        durasi: Math.round(diff * 10) / 10,
+        durasi: diff,
         startDate: start,
         endDate: end,
         startKey,
@@ -1268,10 +1536,19 @@ function updateWorkflowAnalysis(data) {
       });
     });
 
-    if (records.length === 0) return { avg: null, count: 0, records: [] };
-    const avg = records.reduce((a, b) => a + b.durasi, 0) / records.length;
-    return { avg: Math.round(avg * 10) / 10, count: records.length, records };
+    if (records.length === 0) return { avg: null, median: null, count: 0, records: [] };
+    const vals = records.map(x => x.durasi);
+    const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+    return {
+      avg: Math.round(avg * 10) / 10,
+      median: calcMedian(vals),
+      count: records.length,
+      records
+    };
   };
+
+  // Render tracking terpisah Desain dari Prima (Non-Bobot KPI Prepress)
+  renderPrimaDesignMonitor(data);
 
   // 1. AW Process
   const fileInToAW = getStageStats('fileIn', 'progressAW');
@@ -1317,7 +1594,7 @@ function updateWorkflowAnalysis(data) {
 
     if (stats.count > 0 && stats.avg !== null) {
       valEl.textContent = `${stats.avg} hari`;
-      metaEl.textContent = `${stats.count} data`;
+      metaEl.textContent = `${stats.count} data • Med ${stats.median !== null ? stats.median : '—'} hr`;
       const pct = Math.min(100, (stats.avg / maxVal) * 100);
       barFillEl.style.width = `${pct}%`;
     } else {
@@ -1587,9 +1864,9 @@ function renderTable() {
   if (sortCol && sortDir !== 'none') {
     data.sort((a, b) => {
       let va, vb;
-      if (sortCol === 'speed') {
-        va = a.speed !== null ? a.speed : (sortDir === 'asc' ? Infinity : -Infinity);
-        vb = b.speed !== null ? b.speed : (sortDir === 'asc' ? Infinity : -Infinity);
+      if (['speed', 'clientWaitDays', 'contributionPoints'].includes(sortCol)) {
+        va = a[sortCol] !== null && a[sortCol] !== undefined ? Number(a[sortCol]) : (sortDir === 'asc' ? Infinity : -Infinity);
+        vb = b[sortCol] !== null && b[sortCol] !== undefined ? Number(b[sortCol]) : (sortDir === 'asc' ? Infinity : -Infinity);
       } else if (['fileIn', 'lemparFileKeCTP', 'review'].includes(sortCol)) {
         va = a[sortCol] ? new Date(a[sortCol]).getTime() : (sortDir === 'asc' ? Infinity : -Infinity);
         vb = b[sortCol] ? new Date(b[sortCol]).getTime() : (sortDir === 'asc' ? Infinity : -Infinity);
@@ -1618,16 +1895,22 @@ function renderTable() {
   tbody.innerHTML = '';
 
   if (pageData.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:40px;color:var(--text-muted);">Tidak ada data ditemukan</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="11" style="text-align:center;padding:40px;color:var(--text-muted);">Tidak ada data ditemukan</td></tr>`;
   } else {
     pageData.forEach(r => {
       const tr = document.createElement('tr');
       if (r.speedStatus === 'anomaly') tr.classList.add('anomaly');
 
       const designerDot = r.design ? getDesignerColor(r.design) : defaultColor;
+      const waitDisplay = r.clientWaitDays > 0 ? `${r.clientWaitDays} hr` : '<span style="color:var(--text-muted)">0 hr</span>';
+      const tierKey = (r.productTier || 'C').toLowerCase();
+      const tierDisplay = `<span class="tier-badge tier-${tierKey}" title="Tier ${r.productTier} • ${r.jobCategory}">${r.productTier} • ${r.contributionPoints} pt</span>`;
+      const speedTooltip = r.grossSpeed !== null
+        ? `title="Net Internal: ${r.netSpeed} hr | Gross: ${r.grossSpeed} hr | Tunggu Klien: ${r.clientWaitDays || 0} hr"`
+        : '';
 
       tr.innerHTML = `
-        <td>${escHtml(r.title)}</td>
+        <td>${escHtml(r.title)}${r.isPrimaDesign ? ' <span class="prima-non-kpi-badge" style="margin-left:4px;font-size:10px;padding:1px 6px;">Desain Prima</span>' : ''}</td>
         <td>${escHtml(r.customer)}</td>
         <td title="${escHtml(r.productDescription)}">${truncate(r.productDescription, 30)}</td>
         <td>
@@ -1641,7 +1924,9 @@ function renderTable() {
         <td>${formatDate(r.fileIn)}</td>
         <td>${formatDate(r.lemparFileKeCTP)}</td>
         <td>${formatDate(r.review)}</td>
-        <td>${r.speed !== null ? `<strong>${r.speed}</strong> hari` : '<span style="color:var(--text-muted)">—</span>'}</td>
+        <td>${waitDisplay}</td>
+        <td>${tierDisplay}</td>
+        <td ${speedTooltip}>${r.speed !== null ? `<strong>${r.speed}</strong> hari` : '<span style="color:var(--text-muted)">—</span>'}</td>
         <td>${renderStatusBadge(r.speedStatus)}</td>
       `;
       tbody.appendChild(tr);
@@ -1847,23 +2132,39 @@ function updateKPIScorecard(data) {
     return Math.max(1, months.size);
   };
 
+  const activeTarget = getActiveSpeedTarget();
+  const subtitleEl = document.getElementById('scorecardTargetSubtitle');
+  if (subtitleEl) {
+    subtitleEl.textContent = kpiMode === 'net'
+      ? `Target Kecepatan Net Internal ≤ ${KPI_TARGETS.netSpeedDays} hari kerja (Gross ≤ ${KPI_TARGETS.grossSpeedDays} hr) • Poin Kontribusi Tier A/B/C`
+      : `Target Kecepatan Gross ≤ ${KPI_TARGETS.grossSpeedDays} hari kerja (Net ≤ ${KPI_TARGETS.netSpeedDays} hr) • Poin Kontribusi Tier A/B/C`;
+  }
+
   designers.forEach(name => {
     const records = designerGroups[name];
     const totalProjects = records.length;
-    const speeds = records.filter(r => r.speed !== null && r.speed >= 0).map(r => r.speed);
+    const validRecs = records.filter(r => r.speed !== null && r.speed >= 0);
+    const speeds = validRecs.map(r => r.speed);
     const avgSpeed = speeds.length > 0 ? Math.round((speeds.reduce((a, b) => a + b, 0) / speeds.length) * 10) / 10 : null;
+    const medSpeed = calcMedian(speeds);
+    const waitVals = validRecs.map(r => r.clientWaitDays || 0);
+    const avgWait = waitVals.length > 0 ? Math.round((waitVals.reduce((a, b) => a + b, 0) / waitVals.length) * 10) / 10 : 0;
+    const grossVals = validRecs.filter(r => r.grossSpeed !== null && r.grossSpeed >= 0).map(r => r.grossSpeed);
+    const avgGross = grossVals.length > 0 ? Math.round((grossVals.reduce((a, b) => a + b, 0) / grossVals.length) * 10) / 10 : null;
 
-    const activeMonths = getActiveMonths(records);
-    const projectsPerMonth = Math.round((totalProjects / activeMonths) * 10) / 10;
+    // Poin Kontribusi (Tier A/B/C × Kategori Job) — informatif tanpa penalti kuota 16 prj/bln
+    const totalPoints = Math.round(records.reduce((acc, r) => acc + (r.contributionPoints || 0), 0) * 10) / 10;
+    const tierACount = records.filter(r => r.productTier === 'A').length;
+    const tierBCount = records.filter(r => r.productTier === 'B').length;
+    const tierCCount = records.filter(r => r.productTier === 'C').length;
 
-    const speedPass = avgSpeed !== null && avgSpeed <= KPI_TARGETS.speedDays;
-    const projectPass = projectsPerMonth >= KPI_TARGETS.projectsPerMonth;
-    const overallPass = speedPass && projectPass;
+    const speedPass = avgSpeed !== null && avgSpeed <= activeTarget;
+    const overallPass = speedPass;
 
-    // Compute KPI score (0-100%)
-    const speedScore = avgSpeed !== null ? Math.min(100, Math.max(0, (1 - (avgSpeed - KPI_TARGETS.speedDays) / KPI_TARGETS.speedDays) * 100)) : 0;
-    const projectScore = Math.min(100, (projectsPerMonth / KPI_TARGETS.projectsPerMonth) * 100);
-    const kpiScore = Math.round((speedScore + projectScore) / 2);
+    // Compute KPI Score (0-100%) murni dari Kecepatan terhadap Target Aktif
+    const kpiScore = avgSpeed !== null
+      ? Math.round(Math.min(100, Math.max(0, (1 - Math.max(0, avgSpeed - activeTarget) / activeTarget) * 100)))
+      : 0;
 
     const color = getDesignerColor(name);
     const initials = name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2);
@@ -1885,23 +2186,29 @@ function updateKPIScorecard(data) {
       </div>
       <div class="scorecard-metrics">
         <div class="scorecard-metric">
-          <div class="metric-label"><i class="ri-flashlight-line"></i> Kecepatan</div>
+          <div class="metric-label"><i class="ri-flashlight-line"></i> Kecepatan (${kpiMode === 'net' ? 'Net' : 'Gross'})</div>
           <div class="metric-value ${speedPass ? 'pass' : 'fail'}">
             ${avgSpeed !== null ? avgSpeed + ' hari' : '— hari'}
           </div>
+          <div class="metric-sub-meta">
+            Median: <strong>${medSpeed !== null ? medSpeed + ' hr' : '—'}</strong> • Tunggu: ${avgWait} hr${kpiMode === 'net' && avgGross !== null ? ` • Gross: ${avgGross} hr` : ''}
+          </div>
           <div class="metric-target">
             <span class="target-icon" style="color:${speedPass ? 'var(--accent-emerald)' : 'var(--accent-red)'}">${speedPass ? '<i class="ri-checkbox-circle-fill"></i>' : '<i class="ri-close-circle-fill"></i>'}</span>
-            Target: ≤ ${KPI_TARGETS.speedDays} hari
+            Target ${kpiMode === 'net' ? 'Net' : 'Gross'}: ≤ ${activeTarget} hari kerja
           </div>
         </div>
         <div class="scorecard-metric">
-          <div class="metric-label"><i class="ri-bar-chart-2-line"></i> Project/Bulan</div>
-          <div class="metric-value ${projectPass ? 'pass' : 'fail'}">
-            ${projectsPerMonth} prj
+          <div class="metric-label"><i class="ri-medal-line"></i> Poin Kontribusi</div>
+          <div class="metric-value pass">
+            ${totalPoints} pt
+          </div>
+          <div class="metric-sub-meta">
+            Tier A: <strong>${tierACount}</strong> • B: <strong>${tierBCount}</strong> • C: <strong>${tierCCount}</strong>
           </div>
           <div class="metric-target">
-            <span class="target-icon" style="color:${projectPass ? 'var(--accent-emerald)' : 'var(--accent-red)'}">${projectPass ? '<i class="ri-checkbox-circle-fill"></i>' : '<i class="ri-close-circle-fill"></i>'}</span>
-            Target: ≥ ${KPI_TARGETS.projectsPerMonth} prj/bln
+            <span class="target-icon" style="color:var(--primary)"><i class="ri-stack-line"></i></span>
+            Total ${totalProjects} project (non-penalti)
           </div>
         </div>
       </div>
@@ -1957,13 +2264,14 @@ function updateWorkloadAndBottlenecks(data) {
       const lowerName = name.toLowerCase();
       const designerProjects = activeProjects.filter(r => r.design && r.design.toLowerCase() === lowerName);
       const projectCount = designerProjects.length;
+      const queuePoints = Math.round(designerProjects.reduce((acc, r) => acc + (r.contributionPoints || 0), 0) * 10) / 10;
 
       let workloadClass = 'low';
       let workloadBadgeText = 'Rendah';
-      if (projectCount > 6) {
+      if (projectCount > 6 || queuePoints >= 15) {
         workloadClass = 'high';
         workloadBadgeText = 'Tinggi';
-      } else if (projectCount > 3) {
+      } else if (projectCount > 3 || queuePoints >= 8) {
         workloadClass = 'medium';
         workloadBadgeText = 'Sedang';
       }
@@ -2003,7 +2311,7 @@ function updateWorkloadAndBottlenecks(data) {
               <div class="workload-name">${capitalize(name)}</div>
             </div>
           </div>
-          <span class="workload-count-badge ${workloadClass}">${projectCount} Project (${workloadBadgeText})</span>
+          <span class="workload-count-badge ${workloadClass}">${projectCount} Prj • ${queuePoints} pt (${workloadBadgeText})</span>
         </div>
         <div class="workload-progress">
           <div class="workload-progress-fill ${workloadClass}" style="width: ${progressPercent}%"></div>
@@ -2044,48 +2352,58 @@ function exportToExcel() {
       return Math.max(1, months.size);
     };
 
+    const activeTarget = getActiveSpeedTarget();
     const kpiRows = Object.keys(designerGroups).sort().map(name => {
       const records = designerGroups[name];
-      const speeds = records.filter(r => r.speed !== null && r.speed >= 0).map(r => r.speed);
+      const validRecs = records.filter(r => r.speed !== null && r.speed >= 0);
+      const speeds = validRecs.map(r => r.speed);
       const avgSpeed = speeds.length > 0 ? Math.round((speeds.reduce((a, b) => a + b, 0) / speeds.length) * 10) / 10 : null;
-      const activeMonths = getActiveMonths(records);
-      const projectsPerMonth = Math.round((records.length / activeMonths) * 10) / 10;
+      const medSpeed = calcMedian(speeds);
+      const avgWait = validRecs.length > 0
+        ? Math.round((validRecs.reduce((a, r) => a + (r.clientWaitDays || 0), 0) / validRecs.length) * 10) / 10
+        : 0;
+      const totalPoints = Math.round(records.reduce((acc, r) => acc + (r.contributionPoints || 0), 0) * 10) / 10;
 
-      const speedPass = avgSpeed !== null && avgSpeed <= KPI_TARGETS.speedDays;
-      const projectPass = projectsPerMonth >= KPI_TARGETS.projectsPerMonth;
+      const speedPass = avgSpeed !== null && avgSpeed <= activeTarget;
 
       return {
         'Designer': capitalize(name),
+        'Mode KPI': kpiMode === 'net' ? 'Net Internal' : 'Gross',
         'Total Project': records.length,
-        'Rata-rata Kecepatan (hari)': avgSpeed !== null ? avgSpeed : '-',
-        'Target Kecepatan (hari)': '≤ ' + KPI_TARGETS.speedDays,
-        'Status Kecepatan': speedPass ? 'On Target' : 'Off Target',
-        'Project/Bulan': projectsPerMonth,
-        'Target Project/Bulan': '≥ ' + KPI_TARGETS.projectsPerMonth,
-        'Status Project': projectPass ? 'On Target' : 'Off Target',
-        'Bulan Aktif': activeMonths,
-        'Overall Status': (speedPass && projectPass) ? 'ON TARGET' : 'OFF TARGET',
-        'Project Cepat (≤3 hari)': records.filter(r => r.speedStatus === 'fast').length,
-        'Project Lambat (>14 hari)': records.filter(r => r.speedStatus === 'slow').length,
+        'Total Poin Kontribusi': totalPoints,
+        'Tier A': records.filter(r => r.productTier === 'A').length,
+        'Tier B': records.filter(r => r.productTier === 'B').length,
+        'Tier C': records.filter(r => r.productTier === 'C').length,
+        'Rata-rata Kecepatan (hr kerja)': avgSpeed !== null ? avgSpeed : '-',
+        'Median (hr kerja)': medSpeed !== null ? medSpeed : '-',
+        'Avg Tunggu Klien (hr)': avgWait,
+        'Target Kecepatan (hr)': '≤ ' + activeTarget,
+        'Status KPI': speedPass ? 'ON TARGET' : 'OFF TARGET',
+        [`Project Cepat (≤${statusThresholds.fastMax} hr)`]: records.filter(r => r.speedStatus === 'fast').length,
+        [`Project Lambat (>${statusThresholds.slowMin} hr)`]: records.filter(r => r.speedStatus === 'slow').length,
         'Anomali': records.filter(r => r.speedStatus === 'anomaly').length,
       };
     });
 
     const wsKPI = XLSX.utils.json_to_sheet(kpiRows);
 
-    // Set column widths
+    // Set column widths (15 columns matching kpiRows)
     wsKPI['!cols'] = [
-      { wch: 20 }, { wch: 14 }, { wch: 24 }, { wch: 22 },
-      { wch: 18 }, { wch: 14 }, { wch: 22 }, { wch: 18 },
-      { wch: 14 }, { wch: 18 }, { wch: 22 }, { wch: 22 }, { wch: 10 }
+      { wch: 20 }, { wch: 14 }, { wch: 14 }, { wch: 22 },
+      { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 26 },
+      { wch: 18 }, { wch: 20 }, { wch: 20 }, { wch: 14 },
+      { wch: 22 }, { wch: 22 }, { wch: 10 }
     ];
     XLSX.utils.book_append_sheet(wb, wsKPI, 'KPI Summary');
 
-    // --- Sheet 2: Detail Data ---
+    // --- Sheet 2: Detail Data (Lengkap KPI 2027) ---
     const detailRows = filteredData.map(r => ({
       'Title': r.title || '',
       'Customer': r.customer || '',
       'Produk': r.productDescription || '',
+      'Tier Produk': r.productTier ? `Tier ${r.productTier}` : 'Tier C',
+      'Kategori Job': r.jobCategory || 'Standar',
+      'Poin Kontribusi': r.contributionPoints ?? '',
       'Designer': r.design || '',
       'Stage': r.stage || '',
       'Order Date': r.orderDate ? new Date(r.orderDate).toLocaleDateString('id-ID') : '',
@@ -2097,34 +2415,37 @@ function exportToExcel() {
       'Review': r.review ? new Date(r.review).toLocaleDateString('id-ID') : '',
       'Lempar ke CTP': r.lemparFileKeCTP ? new Date(r.lemparFileKeCTP).toLocaleDateString('id-ID') : '',
       'Keluar Plat': r.keluarPlat ? new Date(r.keluarPlat).toLocaleDateString('id-ID') : '',
-      'Kecepatan (hari)': r.speed !== null ? r.speed : '',
+      'Gross (hr kerja)': r.grossSpeed !== null && r.grossSpeed !== undefined ? r.grossSpeed : '',
+      'Tunggu Klien (hr kerja)': r.clientWaitDays !== null && r.clientWaitDays !== undefined ? r.clientWaitDays : 0,
+      'Net Internal (hr kerja)': r.netSpeed !== null && r.netSpeed !== undefined ? r.netSpeed : '',
+      'Kecepatan Aktif (hr)': r.speed !== null && r.speed !== undefined ? r.speed : '',
       'Status': r.speedStatus === 'normal' ? 'Normal' :
         r.speedStatus === 'fast' ? 'Cepat' :
           r.speedStatus === 'slow' ? 'Lambat' :
             r.speedStatus === 'anomaly' ? 'Anomali' :
               r.speedStatus === 'progress' ? 'Progress' : 'N/A',
+      'Desain dari Prima': r.desainDariPrima ? new Date(r.desainDariPrima).toLocaleDateString('id-ID') : '',
+      'Desain Prima Selesai': r.desainPrimaSelesai ? new Date(r.desainPrimaSelesai).toLocaleDateString('id-ID') : '',
     }));
 
     const wsDetail = XLSX.utils.json_to_sheet(detailRows);
     wsDetail['!cols'] = [
-      { wch: 25 }, { wch: 20 }, { wch: 25 }, { wch: 18 },
-      { wch: 15 }, { wch: 14 }, { wch: 14 }, { wch: 14 },
-      { wch: 18 }, { wch: 18 }, { wch: 16 }, { wch: 14 },
-      { wch: 16 }, { wch: 14 }, { wch: 18 }, { wch: 12 }
+      { wch: 24 }, { wch: 20 }, { wch: 24 }, { wch: 12 }, { wch: 18 }, { wch: 16 },
+      { wch: 16 }, { wch: 15 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 16 },
+      { wch: 16 }, { wch: 15 }, { wch: 14 }, { wch: 15 }, { wch: 14 }, { wch: 16 },
+      { wch: 20 }, { wch: 20 }, { wch: 18 }, { wch: 12 }, { wch: 18 }, { wch: 20 }
     ];
     XLSX.utils.book_append_sheet(wb, wsDetail, 'Detail Data');
 
-    // --- Sheet 3: Workflow Analysis ---
+    // --- Sheet 3: Workflow Analysis (Menggunakan Hari Kerja Primaprint + Median) ---
     const getStageStats = (startKey, endKey) => {
       const diffs = filteredData.map(r => {
-        const start = r[startKey] ? new Date(r[startKey]) : null;
-        const end = r[endKey] ? new Date(r[endKey]) : null;
-        if (!start || !end) return null;
-        return (end - start) / (1000 * 60 * 60 * 24);
+        if (!r[startKey] || !r[endKey]) return null;
+        return calculateWorkingDays(r[startKey], r[endKey]);
       }).filter(v => v !== null && v >= 0);
-      if (diffs.length === 0) return { avg: '-', count: 0 };
+      if (diffs.length === 0) return { avg: '-', median: '-', count: 0 };
       const avg = Math.round((diffs.reduce((a, b) => a + b, 0) / diffs.length) * 10) / 10;
-      return { avg, count: diffs.length };
+      return { avg, median: calcMedian(diffs), count: diffs.length };
     };
 
     const workflowRows = [
@@ -2132,27 +2453,51 @@ function exportToExcel() {
       { 'Tahapan': 'Progress AW → Send AW', ...getStageStats('progressAW', 'sendAWkeCust') },
       { 'Tahapan': 'Send AW → ACC AW', ...getStageStats('sendAWkeCust', 'accAWdariCust') },
       { 'Tahapan': 'Total AW Process', ...getStageStats('progressAW', 'accAWdariCust') },
-      { 'Tahapan': '', avg: '', count: '' },
+      { 'Tahapan': '', avg: '', median: '', count: '' },
       { 'Tahapan': 'Send Digital → Receive', ...getStageStats('sendKeDigitalPrint', 'receiveDigital') },
       { 'Tahapan': 'Receive → Send ke Cust', ...getStageStats('receiveDigital', 'sendDigitalKeCust') },
       { 'Tahapan': 'Send Digital → ACC Cust', ...getStageStats('sendDigitalKeCust', 'accDigitalDariCust') },
       { 'Tahapan': 'Total Digital Process', ...getStageStats('sendKeDigitalPrint', 'accDigitalDariCust') },
-      { 'Tahapan': '', avg: '', count: '' },
+      { 'Tahapan': '', avg: '', median: '', count: '' },
       { 'Tahapan': 'Progress → Send Dummy', ...getStageStats('progressDummy', 'sendDummy') },
       { 'Tahapan': 'Send Dummy → ACC Cust', ...getStageStats('sendDummy', 'accDummyDariCust') },
       { 'Tahapan': 'Total Dummy Process', ...getStageStats('progressDummy', 'accDummyDariCust') },
-      { 'Tahapan': '', avg: '', count: '' },
+      { 'Tahapan': '', avg: '', median: '', count: '' },
       { 'Tahapan': 'Layout → Review', ...getStageStats('progressLayout', 'review') },
       { 'Tahapan': 'Review → Lempar CTP', ...getStageStats('review', 'lemparFileKeCTP') },
     ].map(row => ({
       'Tahapan': row['Tahapan'],
-      'Rata-rata (hari)': row.avg,
+      'Rata-rata (hr kerja)': row.avg,
+      'Median (hr kerja)': row.median,
       'Jumlah Data': row.count
     }));
 
     const wsWorkflow = XLSX.utils.json_to_sheet(workflowRows);
-    wsWorkflow['!cols'] = [{ wch: 28 }, { wch: 18 }, { wch: 14 }];
+    wsWorkflow['!cols'] = [{ wch: 28 }, { wch: 20 }, { wch: 18 }, { wch: 14 }];
     XLSX.utils.book_append_sheet(wb, wsWorkflow, 'Workflow Analysis');
+
+    // --- Sheet 4: Desain dari Prima (Tracking Terpisah, Non-Bobot Prepress) ---
+    const primaRows = filteredData
+      .filter(r => r.isPrimaDesign)
+      .map(r => ({
+        'Title': r.title || '',
+        'Customer': r.customer || '',
+        'Produk': r.productDescription || '',
+        'Designer': r.design || '',
+        'Desain dari Prima': r.desainDariPrima ? new Date(r.desainDariPrima).toLocaleDateString('id-ID') : '',
+        'Desain Prima Selesai': r.desainPrimaSelesai ? new Date(r.desainPrimaSelesai).toLocaleDateString('id-ID') : '',
+        'Durasi (hr kerja)': r.primaDesignDays !== null && r.primaDesignDays !== undefined ? r.primaDesignDays : '',
+        'Status': r.primaDesignDays !== null && r.primaDesignDays >= 0 ? 'Selesai' : 'Dalam Proses',
+      }));
+
+    if (primaRows.length > 0) {
+      const wsPrima = XLSX.utils.json_to_sheet(primaRows);
+      wsPrima['!cols'] = [
+        { wch: 24 }, { wch: 20 }, { wch: 24 }, { wch: 16 },
+        { wch: 18 }, { wch: 20 }, { wch: 16 }, { wch: 14 }
+      ];
+      XLSX.utils.book_append_sheet(wb, wsPrima, 'Desain dari Prima');
+    }
 
     // Generate filename with date
     const now = new Date();
@@ -2254,17 +2599,997 @@ function updateSkipReviewBadge() {
   }
 }
 
+// ===== Mode KPI (Net Internal vs Gross) =====
+function loadKpiModeSetting() {
+  const saved = localStorage.getItem('kpi_calc_mode');
+  kpiMode = saved === 'gross' ? 'gross' : 'net';
+  const toggle = document.getElementById('kpiModeToggle');
+  if (toggle) {
+    toggle.checked = kpiMode === 'net';
+    toggle.addEventListener('change', () => {
+      kpiMode = toggle.checked ? 'net' : 'gross';
+      localStorage.setItem('kpi_calc_mode', kpiMode);
+      updateKpiModeBadge();
+      if (rawData.length > 0) {
+        localStorage.setItem('kpi_last_odoo_sync_ts', String(Date.now()));
+      processAndRender(rawData);
+      }
+      showToast(
+        kpiMode === 'net'
+          ? 'Mode KPI: Net Internal (Waktu tunggu ACC klien dipisahkan)'
+          : 'Mode KPI: Gross Lead Time (Total durasi ujung-ke-ujung, target ≤ 12 hr)',
+        'info'
+      );
+    });
+  }
+  updateKpiModeBadge();
+}
+
+function updateKpiModeBadge() {
+  const badge = document.getElementById('kpiModeBadge');
+  if (badge) {
+    badge.textContent = kpiMode === 'net'
+      ? `Net Internal (≤${KPI_TARGETS.netSpeedDays} hr)`
+      : `Gross (≤${KPI_TARGETS.grossSpeedDays} hr)`;
+    badge.className = `kpi-mode-badge ${kpiMode === 'net' ? 'net-mode' : 'gross-mode'}`;
+  }
+}
+
+// ===== Modal Pengaturan Tier Produk (A / B / C) =====
+function saveProductTiers() {
+  localStorage.setItem('kpi_product_tiers', JSON.stringify(productTierMap));
+  if (rawData.length > 0) {
+    processAndRender(rawData);
+  }
+}
+
+function renderTierProductList(query = '') {
+  const listEl = document.getElementById('tierProductList');
+  const countEl = document.getElementById('tierProductCount');
+  if (!listEl) return;
+
+  // Gabungkan produk dari data aktif + default presets
+  const freq = {};
+  rawData.forEach(r => {
+    const t = (r.title || '').trim();
+    if (!t) return;
+    const k = t.toLowerCase();
+    if (!freq[k]) freq[k] = { label: t, count: 0 };
+    freq[k].count++;
+  });
+  Object.keys(DEFAULT_PRODUCT_TIERS).forEach(k => {
+    if (!freq[k]) freq[k] = { label: capitalize(k), count: 0 };
+  });
+
+  const q = (query || '').trim().toLowerCase();
+  const items = Object.entries(freq)
+    .filter(([k, info]) => !q || k.includes(q) || info.label.toLowerCase().includes(q))
+    .sort((a, b) => b[1].count - a[1].count || a[1].label.localeCompare(b[1].label));
+
+  if (countEl) countEl.textContent = `${items.length} produk`;
+
+  if (items.length === 0) {
+    listEl.innerHTML = '<div class="holiday-empty">Produk tidak ditemukan.</div>';
+    return;
+  }
+
+  listEl.innerHTML = items.map(([key, info]) => {
+    const curTier = getProductTier(info.label);
+    return `
+      <div class="tier-product-row">
+        <div class="tier-product-info">
+          <span class="tier-product-name">${escHtml(info.label)}</span>
+          <span class="tier-product-count">${info.count} project di data aktif</span>
+        </div>
+        <select class="tier-select" data-tier-product="${escHtml(key)}">
+          <option value="A" ${curTier === 'A' ? 'selected' : ''}>Tier A (3,0 pt)</option>
+          <option value="B" ${curTier === 'B' ? 'selected' : ''}>Tier B (2,0 pt)</option>
+          <option value="C" ${curTier === 'C' ? 'selected' : ''}>Tier C (1,0 pt)</option>
+        </select>
+      </div>
+    `;
+  }).join('');
+
+  listEl.querySelectorAll('[data-tier-product]').forEach(sel => {
+    sel.addEventListener('change', () => {
+      const prodKey = sel.getAttribute('data-tier-product');
+      productTierMap[prodKey] = sel.value;
+      saveProductTiers();
+      showToast(`Tier "${capitalize(prodKey)}" diubah ke Tier ${sel.value} & Poin dihitung ulang`, 'success');
+    });
+  });
+}
+
+function initTierConfigModal() {
+  try {
+    const saved = localStorage.getItem('kpi_product_tiers');
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (parsed && typeof parsed === 'object') {
+        productTierMap = { ...DEFAULT_PRODUCT_TIERS, ...parsed };
+      }
+    }
+  } catch {
+    productTierMap = { ...DEFAULT_PRODUCT_TIERS };
+  }
+
+  const overlay = document.getElementById('tierModalOverlay');
+  const openBtn = document.getElementById('openTierModalBtn');
+  const closeBtn = document.getElementById('tierModalClose');
+  const doneBtn = document.getElementById('tierDoneBtn');
+  const searchInput = document.getElementById('tierSearchInput');
+  const resetBtn = document.getElementById('tierResetDefaultBtn');
+
+  const openModal = () => {
+    if (!overlay) return;
+    renderTierProductList(searchInput ? searchInput.value : '');
+    overlay.hidden = false;
+    overlay.classList.add('active');
+  };
+
+  const closeModal = () => {
+    if (!overlay) return;
+    overlay.classList.remove('active');
+    overlay.hidden = true;
+  };
+
+  if (openBtn) {
+    openBtn.addEventListener('click', () => {
+      openCmsSection('cmsSectionTier');
+    });
+  }
+  if (closeBtn) closeBtn.addEventListener('click', closeModal);
+  if (doneBtn) doneBtn.addEventListener('click', closeModal);
+  if (overlay) {
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) closeModal();
+    });
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && overlay && overlay.classList.contains('active')) closeModal();
+  });
+  if (searchInput) {
+    searchInput.addEventListener('input', () => renderTierProductList(searchInput.value));
+  }
+  if (resetBtn) {
+    resetBtn.addEventListener('click', () => {
+      productTierMap = { ...DEFAULT_PRODUCT_TIERS };
+      saveProductTiers();
+      renderTierProductList(searchInput ? searchInput.value : '');
+      showToast('Pemetaan Tier Produk dikembalikan ke default', 'info');
+    });
+  }
+}
+
+// ===== Kalender Tanggal Merah Kantor =====
+function rebuildHolidaySet() {
+  officeHolidaySet = new Set(officeHolidays.map(h => h.date));
+  const countBadge = document.getElementById('holidayCountBadge');
+  if (countBadge) countBadge.textContent = String(officeHolidays.length);
+  const listCount = document.getElementById('holidayListCount');
+  if (listCount) listCount.textContent = `${officeHolidays.length} tanggal`;
+}
+
+function saveOfficeHolidays() {
+  officeHolidays.sort((a, b) => a.date.localeCompare(b.date));
+  localStorage.setItem('kpi_office_holidays', JSON.stringify(officeHolidays));
+  rebuildHolidaySet();
+  renderHolidayList();
+  if (rawData.length > 0) {
+    processAndRender(rawData);
+  }
+}
+
+function renderHolidayList() {
+  const container = document.getElementById('holidayList');
+  if (!container) return;
+  if (officeHolidays.length === 0) {
+    container.innerHTML = '<div class="holiday-empty">Belum ada tanggal merah kantor yang ditambahkan. Klik preset 2026/2027 atau tambah tanggal manual di atas.</div>';
+    return;
+  }
+  container.innerHTML = officeHolidays.map(h => `
+    <div class="holiday-item">
+      <span class="holiday-item-date">${escHtml(h.date)}</span>
+      <span class="holiday-item-label">${escHtml(h.label || 'Libur Kantor')}</span>
+      <button type="button" class="holiday-remove-btn" data-remove-holiday="${escHtml(h.date)}" title="Hapus tanggal merah">
+        <i class="ri-close-line"></i>
+      </button>
+    </div>
+  `).join('');
+
+  container.querySelectorAll('[data-remove-holiday]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const targetDate = btn.getAttribute('data-remove-holiday');
+      officeHolidays = officeHolidays.filter(x => x.date !== targetDate);
+      saveOfficeHolidays();
+    });
+  });
+}
+
+function initHolidayCalendar() {
+  try {
+    const saved = localStorage.getItem('kpi_office_holidays');
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed)) officeHolidays = parsed;
+    } else {
+      // Default awal: Libur Nasional 2026
+      officeHolidays = [...PRESET_HOLIDAYS_2026];
+      localStorage.setItem('kpi_office_holidays', JSON.stringify(officeHolidays));
+    }
+  } catch {
+    officeHolidays = [...PRESET_HOLIDAYS_2026];
+  }
+
+  rebuildHolidaySet();
+  renderHolidayList();
+
+  const overlay = document.getElementById('holidayModalOverlay');
+  const openBtn = document.getElementById('openHolidayModalBtn');
+  const closeBtn = document.getElementById('holidayModalClose');
+  const doneBtn = document.getElementById('holidayDoneBtn');
+  const addBtn = document.getElementById('holidayAddBtn');
+  const dateInput = document.getElementById('holidayDateInput');
+  const labelInput = document.getElementById('holidayLabelInput');
+  const preset2026Btn = document.getElementById('holidayPreset2026');
+  const preset2027Btn = document.getElementById('holidayPreset2027');
+  const clearBtn = document.getElementById('holidayClearAll');
+
+  const openModal = () => {
+    if (!overlay) return;
+    renderHolidayList();
+    overlay.hidden = false;
+    overlay.classList.add('active');
+  };
+
+  const closeModal = () => {
+    if (!overlay) return;
+    overlay.classList.remove('active');
+    overlay.hidden = true;
+  };
+
+  if (openBtn) {
+    openBtn.addEventListener('click', () => {
+      openCmsSection('cmsSectionHoliday');
+    });
+  }
+  if (closeBtn) closeBtn.addEventListener('click', closeModal);
+  if (doneBtn) doneBtn.addEventListener('click', closeModal);
+  if (overlay) {
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) closeModal();
+    });
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && overlay && overlay.classList.contains('active')) {
+      closeModal();
+    }
+  });
+
+  if (addBtn && dateInput) {
+    addBtn.addEventListener('click', () => {
+      const dateVal = (dateInput.value || '').trim();
+      const labelVal = (labelInput?.value || '').trim() || 'Tanggal Merah Kantor';
+      if (!dateVal) {
+        showToast('Pilih tanggal terlebih dahulu', 'warning');
+        return;
+      }
+      if (officeHolidays.some(h => h.date === dateVal)) {
+        showToast(`Tanggal ${dateVal} sudah ada di daftar libur`, 'warning');
+        return;
+      }
+      officeHolidays.push({ date: dateVal, label: labelVal });
+      dateInput.value = '';
+      if (labelInput) labelInput.value = '';
+      saveOfficeHolidays();
+      showToast(`Tanggal merah ${dateVal} ditambahkan & KPI dihitung ulang`, 'success');
+    });
+  }
+
+  const mergePreset = (presetArr, yearLabel) => {
+    const existing = new Set(officeHolidays.map(h => h.date));
+    let added = 0;
+    presetArr.forEach(item => {
+      if (!existing.has(item.date)) {
+        officeHolidays.push({ ...item });
+        added++;
+      }
+    });
+    saveOfficeHolidays();
+    showToast(`${added} libur nasional ${yearLabel} ditambahkan`, 'success');
+  };
+
+  if (preset2026Btn) preset2026Btn.addEventListener('click', () => mergePreset(PRESET_HOLIDAYS_2026, '2026'));
+  if (preset2027Btn) preset2027Btn.addEventListener('click', () => mergePreset(PRESET_HOLIDAYS_2027, '2027'));
+  if (clearBtn) {
+    clearBtn.addEventListener('click', () => {
+      officeHolidays = [];
+      saveOfficeHolidays();
+      showToast('Daftar tanggal merah dikosongkan', 'info');
+    });
+  }
+}
+
+// ===== CMS Pengaturan KPI Terpusat (Admin-Only Edit, Non-Admin Read-Only, Supabase Sync) =====
+const CMS_SETTINGS_KEY = 'global_kpi_config';
+
+function buildCmsConfigPayload() {
+  return {
+    targets: {
+      netSpeedDays: KPI_TARGETS.netSpeedDays,
+      grossSpeedDays: KPI_TARGETS.grossSpeedDays,
+    },
+    thresholds: {
+      fastMax: statusThresholds.fastMax,
+      slowMin: statusThresholds.slowMin,
+    },
+    workingHours: {
+      weekdayStart: workingHoursConfig.weekdayStart,
+      weekdayEnd: workingHoursConfig.weekdayEnd,
+      satStart: workingHoursConfig.satStart,
+      satEnd: workingHoursConfig.satEnd,
+    },
+    tierPoints: { ...TIER_BASE_POINTS },
+    jobMultipliers: { ...JOB_CATEGORY_MULTIPLIER },
+    productTiers: { ...productTierMap },
+    holidays: [...officeHolidays],
+    inactiveDesigners: [...inactiveDesigners],
+    policy: { ...policyConfig },
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function applyCmsConfig(cfg) {
+  if (!cfg || typeof cfg !== 'object') return;
+  if (cfg.targets) {
+    if (Number(cfg.targets.netSpeedDays) > 0) KPI_TARGETS.netSpeedDays = Number(cfg.targets.netSpeedDays);
+    if (Number(cfg.targets.grossSpeedDays) > 0) KPI_TARGETS.grossSpeedDays = Number(cfg.targets.grossSpeedDays);
+  }
+  if (cfg.thresholds) {
+    if (Number(cfg.thresholds.fastMax) > 0) statusThresholds.fastMax = Number(cfg.thresholds.fastMax);
+    if (Number(cfg.thresholds.slowMin) > 0) statusThresholds.slowMin = Number(cfg.thresholds.slowMin);
+  }
+  if (cfg.workingHours) {
+    workingHoursConfig.weekdayStart = Number(cfg.workingHours.weekdayStart ?? 8);
+    workingHoursConfig.weekdayEnd = Number(cfg.workingHours.weekdayEnd ?? 17);
+    workingHoursConfig.satStart = Number(cfg.workingHours.satStart ?? 8);
+    workingHoursConfig.satEnd = Number(cfg.workingHours.satEnd ?? 13);
+  }
+  if (cfg.tierPoints) {
+    if (cfg.tierPoints.A !== undefined) TIER_BASE_POINTS.A = Number(cfg.tierPoints.A);
+    if (cfg.tierPoints.B !== undefined) TIER_BASE_POINTS.B = Number(cfg.tierPoints.B);
+    if (cfg.tierPoints.C !== undefined) TIER_BASE_POINTS.C = Number(cfg.tierPoints.C);
+  }
+  if (cfg.jobMultipliers) {
+    Object.keys(JOB_CATEGORY_MULTIPLIER).forEach(k => {
+      if (cfg.jobMultipliers[k] !== undefined) {
+        JOB_CATEGORY_MULTIPLIER[k] = Number(cfg.jobMultipliers[k]);
+      }
+    });
+  }
+  if (cfg.productTiers && typeof cfg.productTiers === 'object') {
+    productTierMap = { ...DEFAULT_PRODUCT_TIERS, ...cfg.productTiers };
+    localStorage.setItem('kpi_product_tiers', JSON.stringify(productTierMap));
+  }
+  if (Array.isArray(cfg.holidays)) {
+    officeHolidays = [...cfg.holidays];
+    localStorage.setItem('kpi_office_holidays', JSON.stringify(officeHolidays));
+    rebuildHolidaySet();
+    renderHolidayList();
+  }
+  if (Array.isArray(cfg.inactiveDesigners)) {
+    inactiveDesigners = new Set(cfg.inactiveDesigners.map(n => String(n).toLowerCase()));
+    saveInactiveDesigners();
+  }
+  if (cfg.policy && typeof cfg.policy === 'object') {
+    policyConfig = {
+      enabled: !!cfg.policy.enabled,
+      title: cfg.policy.title || 'Kebijakan KPI Aktif',
+      text: cfg.policy.text || '',
+    };
+  }
+
+  localStorage.setItem('kpi_cms_config', JSON.stringify(buildCmsConfigPayload()));
+  updateKpiModeBadge();
+  renderPolicyBanner();
+  renderCmsReadOnlySummary();
+  if (cmsAdminUnlocked) {
+    syncCmsWorkspaceInputs();
+  }
+}
+
+function renderPolicyBanner() {
+  const banner = document.getElementById('policyBanner');
+  const titleEl = document.getElementById('policyBannerTitle');
+  const textEl = document.getElementById('policyBannerText');
+  if (!banner) return;
+  if (policyConfig.enabled && (policyConfig.title || policyConfig.text)) {
+    if (titleEl) titleEl.textContent = policyConfig.title || 'Kebijakan KPI Aktif';
+    if (textEl) textEl.textContent = policyConfig.text || '';
+    banner.hidden = false;
+  } else {
+    banner.hidden = true;
+  }
+}
+
+async function loadCmsSettingsFromSupabase() {
+  // 1. Load local cache first for instant boot
+  try {
+    const localCfg = localStorage.getItem('kpi_cms_config');
+    if (localCfg) applyCmsConfig(JSON.parse(localCfg));
+  } catch { /* ignore */ }
+
+  // 2. Fetch authoritative config from Supabase kpi_settings
+  if (!supabaseClient) return;
+  try {
+    const { data, error } = await supabaseClient
+      .from('kpi_settings')
+      .select('value, updated_at')
+      .eq('key', CMS_SETTINGS_KEY)
+      .maybeSingle();
+
+    if (error) {
+      console.warn('[WARN] CMS settings Supabase fetch skipped:', error.message);
+      return;
+    }
+    if (data && data.value) {
+      applyCmsConfig(data.value);
+      const syncText = document.getElementById('cmsSyncStatusText');
+      if (syncText && data.updated_at) {
+        syncText.textContent = `Tersinkronisasi dari Supabase (${new Date(data.updated_at).toLocaleString('id-ID')})`;
+      }
+      console.log('[OK] CMS settings loaded from Supabase');
+    }
+  } catch (err) {
+    console.warn('[WARN] CMS settings load error:', err.message);
+  }
+}
+
+async function saveCmsSettingsToSupabase() {
+  if (!cmsAdminUnlocked) {
+    showToast('Login Admin CMS terlebih dahulu untuk menyimpan perubahan', 'error');
+    return;
+  }
+
+  // Pull form values from CMS inputs
+  const numVal = (id, fallback) => {
+    const el = document.getElementById(id);
+    const v = el ? parseFloat(el.value) : NaN;
+    return Number.isFinite(v) ? v : fallback;
+  };
+
+  KPI_TARGETS.netSpeedDays = Math.max(1, numVal('cmsNetTarget', KPI_TARGETS.netSpeedDays));
+  KPI_TARGETS.grossSpeedDays = Math.max(1, numVal('cmsGrossTarget', KPI_TARGETS.grossSpeedDays));
+  statusThresholds.fastMax = Math.max(0.5, numVal('cmsFastMax', statusThresholds.fastMax));
+  statusThresholds.slowMin = Math.max(1, numVal('cmsSlowMin', statusThresholds.slowMin));
+
+  workingHoursConfig.weekdayStart = numVal('cmsWeekdayStart', workingHoursConfig.weekdayStart);
+  workingHoursConfig.weekdayEnd = numVal('cmsWeekdayEnd', workingHoursConfig.weekdayEnd);
+  workingHoursConfig.satStart = numVal('cmsSatStart', workingHoursConfig.satStart);
+  workingHoursConfig.satEnd = numVal('cmsSatEnd', workingHoursConfig.satEnd);
+
+  TIER_BASE_POINTS.A = numVal('cmsTierAPoints', TIER_BASE_POINTS.A);
+  TIER_BASE_POINTS.B = numVal('cmsTierBPoints', TIER_BASE_POINTS.B);
+  TIER_BASE_POINTS.C = numVal('cmsTierCPoints', TIER_BASE_POINTS.C);
+
+  JOB_CATEGORY_MULTIPLIER['Order Baru'] = numVal('cmsMultBaru', JOB_CATEGORY_MULTIPLIER['Order Baru']);
+  JOB_CATEGORY_MULTIPLIER['Repeat Perubahan'] = numVal('cmsMultRepeatPerubahan', JOB_CATEGORY_MULTIPLIER['Repeat Perubahan']);
+  JOB_CATEGORY_MULTIPLIER['Repeat'] = numVal('cmsMultRepeat', JOB_CATEGORY_MULTIPLIER['Repeat']);
+  JOB_CATEGORY_MULTIPLIER['Standar'] = numVal('cmsMultStandar', JOB_CATEGORY_MULTIPLIER['Standar']);
+
+  const polEnabled = document.getElementById('cmsPolicyEnabled');
+  const polTitle = document.getElementById('cmsPolicyTitle');
+  const polText = document.getElementById('cmsPolicyText');
+  policyConfig = {
+    enabled: !!(polEnabled && polEnabled.checked),
+    title: (polTitle?.value || '').trim() || 'Kebijakan KPI Aktif',
+    text: (polText?.value || '').trim(),
+  };
+
+  const payload = buildCmsConfigPayload();
+  localStorage.setItem('kpi_cms_config', JSON.stringify(payload));
+  localStorage.setItem('kpi_product_tiers', JSON.stringify(productTierMap));
+  localStorage.setItem('kpi_office_holidays', JSON.stringify(officeHolidays));
+  saveInactiveDesigners();
+
+  updateKpiModeBadge();
+  renderPolicyBanner();
+  renderCmsReadOnlySummary();
+  if (rawData.length > 0) {
+    processAndRender(rawData);
+  }
+
+  if (!supabaseClient) {
+    showToast('Pengaturan disimpan lokal (Supabase belum terhubung)', 'warning');
+    return;
+  }
+
+  try {
+    const { error } = await supabaseClient
+      .from('kpi_settings')
+      .upsert(
+        { key: CMS_SETTINGS_KEY, value: payload, updated_by: 'admin' },
+        { onConflict: 'key' }
+      );
+    if (error) throw error;
+
+    const syncText = document.getElementById('cmsSyncStatusText');
+    if (syncText) {
+      syncText.textContent = `Berhasil disimpan ke Supabase (${new Date().toLocaleString('id-ID')})`;
+    }
+    showToast('Pengaturan CMS berhasil disimpan ke Supabase & diterapkan ke seluruh tim!', 'success');
+  } catch (err) {
+    console.error('Save CMS settings error:', err);
+    showToast(`Tersimpan lokal, namun gagal sync ke Supabase: ${err.message}`, 'warning');
+  }
+}
+
+function openCmsSection(sectionId) {
+  switchTab('cms');
+  const target = sectionId ? document.getElementById(sectionId) : null;
+  if (cmsAdminUnlocked && target) {
+    setTimeout(() => target.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+  } else {
+    const navEl = document.getElementById('dashboardNav');
+    if (navEl) navEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    showToast('Mode Read-Only: Masukkan PIN Admin untuk mengubah pengaturan', 'info');
+  }
+}
+
+function renderCmsReadOnlySummary() {
+  const container = document.getElementById('cmsReadOnlySummary');
+  if (!container) return;
+
+  const holidayPreview = officeHolidays.slice(0, 6).map(h => `${h.date} (${escHtml(h.label)})`).join(', ')
+    + (officeHolidays.length > 6 ? `, +${officeHolidays.length - 6} lainnya` : '');
+
+  const tierACount = Object.values(productTierMap).filter(t => t === 'A').length;
+  const tierBCount = Object.values(productTierMap).filter(t => t === 'B').length;
+  const tierCCount = Object.values(productTierMap).filter(t => t === 'C').length;
+
+  container.innerHTML = `
+    <div class="cms-ro-card">
+      <h4><i class="ri-focus-3-line"></i> Target SLA &amp; Jam Kerja Aktif</h4>
+      <div class="cms-ro-list">
+        <div class="cms-ro-row"><span>Target Net Internal</span><strong>&le; ${KPI_TARGETS.netSpeedDays} hari kerja</strong></div>
+        <div class="cms-ro-row"><span>Target Gross Lead Time</span><strong>&le; ${KPI_TARGETS.grossSpeedDays} hari kerja</strong></div>
+        <div class="cms-ro-row"><span>Rentang Status Cepat / Lambat</span><strong>&le; ${statusThresholds.fastMax} hr / &gt; ${statusThresholds.slowMin} hr</strong></div>
+        <div class="cms-ro-row"><span>Jam Kerja Senin–Jumat</span><strong>${String(workingHoursConfig.weekdayStart).padStart(2, '0')}:00 – ${String(workingHoursConfig.weekdayEnd).padStart(2, '0')}:00</strong></div>
+        <div class="cms-ro-row"><span>Jam Kerja Sabtu</span><strong>${String(workingHoursConfig.satStart).padStart(2, '0')}:00 – ${String(workingHoursConfig.satEnd).padStart(2, '0')}:00</strong></div>
+      </div>
+    </div>
+    <div class="cms-ro-card">
+      <h4><i class="ri-medal-line"></i> Bobot Poin &amp; Kalender Libur Aktif</h4>
+      <div class="cms-ro-list">
+        <div class="cms-ro-row"><span>Poin Dasar Tier A / B / C</span><strong>${TIER_BASE_POINTS.A} / ${TIER_BASE_POINTS.B} / ${TIER_BASE_POINTS.C} pt</strong></div>
+        <div class="cms-ro-row"><span>Pengali Baru / Repeat Ubah / Repeat</span><strong>${JOB_CATEGORY_MULTIPLIER['Order Baru']}× / ${JOB_CATEGORY_MULTIPLIER['Repeat Perubahan']}× / ${JOB_CATEGORY_MULTIPLIER['Repeat']}×</strong></div>
+        <div class="cms-ro-row"><span>Produk Terpetakan (A / B / C)</span><strong>${tierACount} / ${tierBCount} / ${tierCCount} produk</strong></div>
+        <div class="cms-ro-row"><span>Tanggal Merah Kantor</span><strong>${officeHolidays.length} hari libur</strong></div>
+        <div class="cms-ro-row" style="flex-direction:column;gap:2px;"><span>Daftar Libur Terdekat:</span><span style="font-size:11.5px;color:var(--on-surface-variant);">${holidayPreview || 'Belum ada tanggal merah'}</span></div>
+      </div>
+    </div>
+  `;
+}
+
+function syncCmsWorkspaceInputs() {
+  const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
+  setVal('cmsNetTarget', KPI_TARGETS.netSpeedDays);
+  setVal('cmsGrossTarget', KPI_TARGETS.grossSpeedDays);
+  setVal('cmsFastMax', statusThresholds.fastMax);
+  setVal('cmsSlowMin', statusThresholds.slowMin);
+  setVal('cmsWeekdayStart', workingHoursConfig.weekdayStart);
+  setVal('cmsWeekdayEnd', workingHoursConfig.weekdayEnd);
+  setVal('cmsSatStart', workingHoursConfig.satStart);
+  setVal('cmsSatEnd', workingHoursConfig.satEnd);
+  setVal('cmsTierAPoints', TIER_BASE_POINTS.A);
+  setVal('cmsTierBPoints', TIER_BASE_POINTS.B);
+  setVal('cmsTierCPoints', TIER_BASE_POINTS.C);
+  setVal('cmsMultBaru', JOB_CATEGORY_MULTIPLIER['Order Baru']);
+  setVal('cmsMultRepeatPerubahan', JOB_CATEGORY_MULTIPLIER['Repeat Perubahan']);
+  setVal('cmsMultRepeat', JOB_CATEGORY_MULTIPLIER['Repeat']);
+  setVal('cmsMultStandar', JOB_CATEGORY_MULTIPLIER['Standar']);
+
+  const polEnabled = document.getElementById('cmsPolicyEnabled');
+  if (polEnabled) polEnabled.checked = !!policyConfig.enabled;
+  setVal('cmsPolicyTitle', policyConfig.title || '');
+  setVal('cmsPolicyText', policyConfig.text || '');
+
+  renderCmsHolidayList();
+  renderCmsTierProductList(document.getElementById('cmsTierSearchInput')?.value || '');
+  renderCmsDesignerList();
+}
+
+function renderCmsHolidayList() {
+  const container = document.getElementById('cmsHolidayList');
+  const countEl = document.getElementById('cmsHolidayListCount');
+  if (countEl) countEl.textContent = `${officeHolidays.length} tanggal`;
+  if (!container) return;
+
+  if (officeHolidays.length === 0) {
+    container.innerHTML = '<div class="holiday-empty">Belum ada tanggal merah kantor.</div>';
+    return;
+  }
+
+  container.innerHTML = officeHolidays.map(h => `
+    <div class="holiday-item">
+      <span class="holiday-item-date">${escHtml(h.date)}</span>
+      <span class="holiday-item-label">${escHtml(h.label || 'Libur Kantor')}</span>
+      <button type="button" class="holiday-remove-btn" data-cms-remove-holiday="${escHtml(h.date)}" title="Hapus">
+        <i class="ri-close-line"></i>
+      </button>
+    </div>
+  `).join('');
+
+  container.querySelectorAll('[data-cms-remove-holiday]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const targetDate = btn.getAttribute('data-cms-remove-holiday');
+      officeHolidays = officeHolidays.filter(x => x.date !== targetDate);
+      saveOfficeHolidays();
+      renderCmsHolidayList();
+    });
+  });
+}
+
+function renderCmsTierProductList(query = '') {
+  const listEl = document.getElementById('cmsTierProductList');
+  const countEl = document.getElementById('cmsTierProductCount');
+  if (!listEl) return;
+
+  const freq = {};
+  rawData.forEach(r => {
+    const t = (r.title || '').trim();
+    if (!t) return;
+    const k = t.toLowerCase();
+    if (!freq[k]) freq[k] = { label: t, count: 0 };
+    freq[k].count++;
+  });
+  Object.keys(productTierMap).forEach(k => {
+    if (!freq[k]) freq[k] = { label: capitalize(k), count: 0 };
+  });
+
+  const q = (query || '').trim().toLowerCase();
+  const items = Object.entries(freq)
+    .filter(([k, info]) => !q || k.includes(q) || info.label.toLowerCase().includes(q))
+    .sort((a, b) => b[1].count - a[1].count || a[1].label.localeCompare(b[1].label));
+
+  if (countEl) countEl.textContent = `${items.length} produk`;
+  if (items.length === 0) {
+    listEl.innerHTML = '<div class="holiday-empty">Produk tidak ditemukan.</div>';
+    return;
+  }
+
+  listEl.innerHTML = items.map(([key, info]) => {
+    const curTier = getProductTier(info.label);
+    return `
+      <div class="tier-product-row">
+        <div class="tier-product-info">
+          <span class="tier-product-name">${escHtml(info.label)}</span>
+          <span class="tier-product-count">${info.count} project di data aktif</span>
+        </div>
+        <select class="tier-select" data-cms-tier-product="${escHtml(key)}">
+          <option value="A" ${curTier === 'A' ? 'selected' : ''}>Tier A (${TIER_BASE_POINTS.A} pt)</option>
+          <option value="B" ${curTier === 'B' ? 'selected' : ''}>Tier B (${TIER_BASE_POINTS.B} pt)</option>
+          <option value="C" ${curTier === 'C' ? 'selected' : ''}>Tier C (${TIER_BASE_POINTS.C} pt)</option>
+        </select>
+      </div>
+    `;
+  }).join('');
+
+  listEl.querySelectorAll('[data-cms-tier-product]').forEach(sel => {
+    sel.addEventListener('change', () => {
+      const prodKey = sel.getAttribute('data-cms-tier-product');
+      productTierMap[prodKey] = sel.value;
+      saveProductTiers();
+      showToast(`Tier "${capitalize(prodKey)}" diubah ke Tier ${sel.value}`, 'success');
+    });
+  });
+}
+
+function renderCmsDesignerList() {
+  const container = document.getElementById('cmsDesignerList');
+  if (!container) return;
+  const designers = [...new Set(rawData.map(r => r.design).filter(d => d && d !== 'False'))].sort();
+  if (designers.length === 0) {
+    container.innerHTML = '<div style="font-size:12.5px;color:var(--on-surface-variant);">Belum ada data designer.</div>';
+    return;
+  }
+
+  container.innerHTML = designers.map(name => {
+    const isActive = !inactiveDesigners.has(name.toLowerCase());
+    return `
+      <div class="cms-designer-item">
+        <span>${capitalize(name)}</span>
+        <label class="toggle-switch small">
+          <input type="checkbox" data-cms-designer="${escHtml(name.toLowerCase())}" ${isActive ? 'checked' : ''}>
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+    `;
+  }).join('');
+
+  container.querySelectorAll('[data-cms-designer]').forEach(cb => {
+    cb.addEventListener('change', () => {
+      const dName = cb.getAttribute('data-cms-designer');
+      if (cb.checked) inactiveDesigners.delete(dName);
+      else inactiveDesigners.add(dName);
+      saveInactiveDesigners();
+      renderDesignerPanel();
+      populateFilters(rawData);
+      applyFilters();
+    });
+  });
+}
+
+function updateCmsAuthUI() {
+  const lockWrapper = document.getElementById('cmsLockWrapper');
+  const workspace = document.getElementById('cmsWorkspace');
+  if (!lockWrapper || !workspace) return;
+
+  if (cmsAdminUnlocked) {
+    lockWrapper.hidden = true;
+    workspace.hidden = false;
+    syncCmsWorkspaceInputs();
+  } else {
+    lockWrapper.hidden = false;
+    workspace.hidden = true;
+    renderCmsReadOnlySummary();
+  }
+}
+
+function initCmsModule() {
+  cmsAdminUnlocked = sessionStorage.getItem('kpi_cms_admin_unlocked') === 'true';
+  renderPolicyBanner();
+  updateCmsAuthUI();
+
+  const openCmsBtn = document.getElementById('openCmsBtn');
+  if (openCmsBtn) {
+    openCmsBtn.addEventListener('click', () => {
+      switchTab('cms');
+      const navEl = document.getElementById('dashboardNav');
+      if (navEl) navEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+
+  const authForm = document.getElementById('cmsAuthForm');
+  const pinInput = document.getElementById('cmsPinInput');
+  const authError = document.getElementById('cmsAuthError');
+  const loginBtn = document.getElementById('cmsLoginBtn');
+
+  if (authForm && pinInput) {
+    authForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const pin = pinInput.value.trim();
+      if (!pin) return;
+      if (authError) authError.hidden = true;
+      if (loginBtn) loginBtn.disabled = true;
+
+      try {
+        const resp = await fetch('/api/cms/auth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin }),
+        });
+        const res = await resp.json().catch(() => ({}));
+        if (!resp.ok || !res.success) {
+          throw new Error(res.error || 'PIN Admin tidak valid');
+        }
+        cmsAdminUnlocked = true;
+        sessionStorage.setItem('kpi_cms_admin_unlocked', 'true');
+        pinInput.value = '';
+        updateCmsAuthUI();
+        renderDesignerPanel();
+        showToast('Login Admin CMS berhasil!', 'success');
+      } catch (err) {
+        if (authError) {
+          authError.textContent = err.message;
+          authError.hidden = false;
+        }
+      } finally {
+        if (loginBtn) loginBtn.disabled = false;
+      }
+    });
+  }
+
+  const logoutBtn = document.getElementById('cmsLogoutBtn');
+  if (logoutBtn) {
+    logoutBtn.addEventListener('click', () => {
+      cmsAdminUnlocked = false;
+      sessionStorage.removeItem('kpi_cms_admin_unlocked');
+      updateCmsAuthUI();
+      renderDesignerPanel();
+      showToast('CMS dikunci kembali ke mode Read-Only', 'info');
+    });
+  }
+
+  const saveBtn = document.getElementById('cmsSaveSupabaseBtn');
+  if (saveBtn) saveBtn.addEventListener('click', saveCmsSettingsToSupabase);
+
+  // Holiday controls inside CMS
+  const holAddBtn = document.getElementById('cmsHolidayAddBtn');
+  const holDateInput = document.getElementById('cmsHolidayDateInput');
+  const holLabelInput = document.getElementById('cmsHolidayLabelInput');
+  if (holAddBtn && holDateInput) {
+    holAddBtn.addEventListener('click', () => {
+      const dateVal = (holDateInput.value || '').trim();
+      const labelVal = (holLabelInput?.value || '').trim() || 'Tanggal Merah Kantor';
+      if (!dateVal) return showToast('Pilih tanggal merah terlebih dahulu', 'warning');
+      if (officeHolidays.some(h => h.date === dateVal)) return showToast('Tanggal sudah ada di daftar', 'warning');
+      officeHolidays.push({ date: dateVal, label: labelVal });
+      holDateInput.value = '';
+      if (holLabelInput) holLabelInput.value = '';
+      saveOfficeHolidays();
+      renderCmsHolidayList();
+    });
+  }
+
+  const mergeHolidayPreset = (preset, yr) => {
+    const existing = new Set(officeHolidays.map(h => h.date));
+    let added = 0;
+    preset.forEach(item => {
+      if (!existing.has(item.date)) {
+        officeHolidays.push({ ...item });
+        added++;
+      }
+    });
+    saveOfficeHolidays();
+    renderCmsHolidayList();
+    showToast(`${added} libur nasional ${yr} ditambahkan`, 'success');
+  };
+  document.getElementById('cmsHolidayPreset2026')?.addEventListener('click', () => mergeHolidayPreset(PRESET_HOLIDAYS_2026, '2026'));
+  document.getElementById('cmsHolidayPreset2027')?.addEventListener('click', () => mergeHolidayPreset(PRESET_HOLIDAYS_2027, '2027'));
+  document.getElementById('cmsHolidayClearAll')?.addEventListener('click', () => {
+    officeHolidays = [];
+    saveOfficeHolidays();
+    renderCmsHolidayList();
+  });
+
+  // Tier controls inside CMS
+  document.getElementById('cmsTierSearchInput')?.addEventListener('input', (e) => {
+    renderCmsTierProductList(e.target.value);
+  });
+  document.getElementById('cmsTierResetDefaultBtn')?.addEventListener('click', () => {
+    productTierMap = { ...DEFAULT_PRODUCT_TIERS };
+    saveProductTiers();
+    renderCmsTierProductList(document.getElementById('cmsTierSearchInput')?.value || '');
+    showToast('Pemetaan Tier Produk dikembalikan ke default', 'info');
+  });
+  document.getElementById('cmsAddProductBtn')?.addEventListener('click', () => {
+    const nameEl = document.getElementById('cmsNewProductName');
+    const tierEl = document.getElementById('cmsNewProductTier');
+    const prodName = (nameEl?.value || '').trim().toLowerCase();
+    if (!prodName) return showToast('Masukkan nama produk baru', 'warning');
+    productTierMap[prodName] = tierEl?.value || 'C';
+    if (nameEl) nameEl.value = '';
+    saveProductTiers();
+    renderCmsTierProductList(document.getElementById('cmsTierSearchInput')?.value || '');
+    showToast(`Produk "${capitalize(prodName)}" ditambahkan ke Tier ${productTierMap[prodName]}`, 'success');
+  });
+
+  // Export / Import / Reset All CMS Config
+  document.getElementById('cmsExportJsonBtn')?.addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(buildCmsConfigPayload(), null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `KPI_CMS_Config_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+
+  const importInput = document.getElementById('cmsImportFileInput');
+  document.getElementById('cmsImportJsonBtn')?.addEventListener('click', () => importInput?.click());
+  importInput?.addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const parsed = JSON.parse(ev.target.result);
+        applyCmsConfig(parsed);
+        if (rawData.length > 0) processAndRender(rawData);
+        showToast('Konfigurasi JSON dimuat. Klik "Simpan ke Supabase" untuk menyinkronkan ke seluruh tim.', 'success');
+      } catch {
+        showToast('File JSON konfigurasi tidak valid', 'error');
+      }
+    };
+    reader.readAsText(file);
+    importInput.value = '';
+  });
+
+  document.getElementById('cmsResetAllBtn')?.addEventListener('click', () => {
+    KPI_TARGETS.netSpeedDays = 8;
+    KPI_TARGETS.grossSpeedDays = 12;
+    statusThresholds = { fastMax: 3, slowMin: 14 };
+    workingHoursConfig = { weekdayStart: 8, weekdayEnd: 17, satStart: 8, satEnd: 13 };
+    TIER_BASE_POINTS.A = 3.0; TIER_BASE_POINTS.B = 2.0; TIER_BASE_POINTS.C = 1.0;
+    JOB_CATEGORY_MULTIPLIER['Order Baru'] = 1.5;
+    JOB_CATEGORY_MULTIPLIER['Repeat Perubahan'] = 1.0;
+    JOB_CATEGORY_MULTIPLIER['Repeat'] = 0.6;
+    JOB_CATEGORY_MULTIPLIER['Standar'] = 1.0;
+    productTierMap = { ...DEFAULT_PRODUCT_TIERS };
+    officeHolidays = [...PRESET_HOLIDAYS_2026];
+    policyConfig = { enabled: false, title: 'Kebijakan KPI 2027 Aktif', text: '' };
+    rebuildHolidaySet();
+    syncCmsWorkspaceInputs();
+    renderPolicyBanner();
+    if (rawData.length > 0) processAndRender(rawData);
+    showToast('Pengaturan dikembalikan ke default. Klik "Simpan ke Supabase" untuk menerapkan.', 'info');
+  });
+}
+function renderPrimaDesignMonitor(data) {
+  const totalEl = document.getElementById('primaTotalCount');
+  const splitEl = document.getElementById('primaStatusSplit');
+  const avgEl = document.getElementById('primaAvgDays');
+  const medEl = document.getElementById('primaMedianDays');
+  const designerCountEl = document.getElementById('primaDesignerCount');
+  const listEl = document.getElementById('primaDesignerList');
+  if (!totalEl || !listEl) return;
+
+  const primaRecs = data.filter(r => r.isPrimaDesign);
+  const completed = primaRecs.filter(r => r.primaDesignDays !== null && r.primaDesignDays >= 0);
+  const inProgress = primaRecs.length - completed.length;
+
+  const durations = completed.map(r => r.primaDesignDays);
+  const avgDays = durations.length > 0
+    ? Math.round((durations.reduce((a, b) => a + b, 0) / durations.length) * 10) / 10
+    : null;
+  const medDays = calcMedian(durations);
+
+  const byDesigner = {};
+  primaRecs.forEach(r => {
+    const d = (r.design && r.design !== 'False') ? r.design : 'belum ditentukan';
+    if (!byDesigner[d]) byDesigner[d] = { count: 0, durations: [] };
+    byDesigner[d].count++;
+    if (r.primaDesignDays !== null && r.primaDesignDays >= 0) {
+      byDesigner[d].durations.push(r.primaDesignDays);
+    }
+  });
+
+  totalEl.textContent = String(primaRecs.length);
+  if (splitEl) splitEl.textContent = `${completed.length} selesai • ${inProgress} proses`;
+  if (avgEl) avgEl.textContent = avgDays !== null ? `${avgDays} hr` : '—';
+  if (medEl) medEl.textContent = `Median: ${medDays !== null ? medDays + ' hari kerja' : '—'}`;
+  if (designerCountEl) designerCountEl.textContent = String(Object.keys(byDesigner).filter(k => k !== 'belum ditentukan').length);
+
+  const entries = Object.entries(byDesigner).sort((a, b) => b[1].count - a[1].count);
+  if (entries.length === 0) {
+    listEl.innerHTML = '<div style="font-size:12.5px;color:var(--on-surface-variant);">Belum ada order dengan tahapan <code>Desain dari Prima</code> pada filter aktif. Data akan otomatis muncul setelah sinkronisasi Odoo 2027.</div>';
+    return;
+  }
+
+  listEl.innerHTML = entries.map(([name, info]) => {
+    const dAvg = info.durations.length > 0
+      ? Math.round((info.durations.reduce((a, b) => a + b, 0) / info.durations.length) * 10) / 10 + ' hr avg'
+      : 'dalam proses';
+    return `<div class="prima-designer-chip"><strong>${capitalize(name)}</strong> <span>${info.count} order • ${dAvg}</span></div>`;
+  }).join('');
+}
+
 function renderDesignerPanel() {
   const listContainer = document.getElementById('designerPanelList');
   if (!listContainer) return;
+
+  const selectAllBtn = document.getElementById('designerSelectAll');
+  const deselectAllBtn = document.getElementById('designerDeselectAll');
+  if (selectAllBtn) selectAllBtn.disabled = !cmsAdminUnlocked;
+  if (deselectAllBtn) deselectAllBtn.disabled = !cmsAdminUnlocked;
 
   // Get all unique designers from rawData
   const designers = [...new Set(rawData.map(r => r.design).filter(d => d && d !== 'False'))].sort();
 
   listContainer.innerHTML = '';
 
+  if (!cmsAdminUnlocked) {
+    const roNotice = document.createElement('div');
+    roNotice.className = 'cms-auth-error';
+    roNotice.style.marginBottom = '10px';
+    roNotice.style.background = 'var(--warning-container)';
+    roNotice.style.color = 'var(--on-warning-container)';
+    roNotice.innerHTML = '<i class="ri-lock-line"></i> Mode Read-Only: Login sebagai Admin di tab <strong>CMS Admin</strong> untuk mengubah status designer.';
+    listContainer.appendChild(roNotice);
+  }
+
   if (designers.length === 0) {
-    listContainer.innerHTML = '<div style="text-align:center;color:var(--text-muted);padding:20px;">Tidak ada data designer</div>';
+    listContainer.innerHTML += '<div style="text-align:center;color:var(--text-muted);padding:20px;">Tidak ada data designer</div>';
     return;
   }
 
@@ -2286,13 +3611,17 @@ function renderDesignerPanel() {
         </div>
       </div>
       <label class="toggle-switch">
-        <input type="checkbox" data-designer="${escHtml(lowerName)}" ${!isInactive ? 'checked' : ''}>
+        <input type="checkbox" data-designer="${escHtml(lowerName)}" ${!isInactive ? 'checked' : ''} ${!cmsAdminUnlocked ? 'disabled' : ''}>
         <span class="toggle-slider"></span>
       </label>
     `;
 
     // Listen to checkbox change
     item.querySelector('input').addEventListener('change', (e) => {
+      if (!cmsAdminUnlocked) {
+        e.target.checked = !e.target.checked;
+        return;
+      }
       const dName = e.target.dataset.designer;
       if (e.target.checked) {
         inactiveDesigners.delete(dName);
@@ -2347,6 +3676,8 @@ function mapDbToJs(row) {
     keluarPlat: row.keluar_plat,
     progressRevisiAW: row.progress_revisi_aw,
     progressRevisiDummy: row.progress_revisi_dummy,
+    desainDariPrima: row.desain_dari_prima || null,
+    desainPrimaSelesai: row.desain_prima_selesai || null,
     manufactureBaru: !!row.manufacture_baru,
     manufactureRepeat: !!row.manufacture_repeat,
     manufactureRepeatPerubahan: !!row.manufacture_repeat_perubahan,
@@ -2387,6 +3718,8 @@ function mapJsToDb(record) {
     keluar_plat: record.keluarPlat || null,
     progress_revisi_aw: record.progressRevisiAW || null,
     progress_revisi_dummy: record.progressRevisiDummy || null,
+    ...(record.desainDariPrima ? { desain_dari_prima: record.desainDariPrima } : {}),
+    ...(record.desainPrimaSelesai ? { desain_prima_selesai: record.desainPrimaSelesai } : {}),
     manufacture_baru: !!record.manufactureBaru,
     manufacture_repeat: !!record.manufactureRepeat,
     manufacture_repeat_perubahan: !!record.manufactureRepeatPerubahan,
@@ -2725,14 +4058,8 @@ function openDesignerDetail(designerName) {
   const slowCount = records.filter(r => r.speedStatus === 'slow').length;
   const bottleneckCount = records.filter(r => r.speedStatus === 'bottleneck').length;
 
-  // Active months
-  const monthsSet = new Set();
-  records.forEach(r => {
-    const d = r.orderDate ? new Date(r.orderDate) : (r.fileIn ? new Date(r.fileIn) : null);
-    if (d) monthsSet.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
-  });
-  const activeMonths = Math.max(1, monthsSet.size);
-  const projectsPerMonth = Math.round((totalProjects / activeMonths) * 10) / 10;
+  const medSpeed = calcMedian(speeds);
+  const totalPoints = Math.round(records.reduce((acc, r) => acc + (r.contributionPoints || 0), 0) * 10) / 10;
 
   // Filter state for modal
   let currentFilter = null; // null | { type: 'stage', id, label, startKey, endKey, avg, count } | { type: 'status', status, label }
@@ -2744,7 +4071,7 @@ function openDesignerDetail(designerName) {
       <div class="dd-avatar" style="background:${color.bg}">${initials}</div>
       <div class="dd-header-info">
         <h2>${capitalize(designerName)}</h2>
-        <p>Designer • ${totalProjects} project • ${activeMonths} bulan aktif • ${projectsPerMonth} project/bulan</p>
+        <p>Designer • ${totalProjects} project • <strong>${totalPoints} pt</strong> kontribusi • Median ${medSpeed !== null ? medSpeed + ' hr' : '—'}</p>
       </div>
     </div>
     <div class="dd-stats-grid">
@@ -2753,24 +4080,24 @@ function openDesignerDetail(designerName) {
         <div class="dd-stat-value cyan">${totalProjects}</div>
       </div>
       <div class="dd-stat-card non-interactive">
-        <div class="dd-stat-label">Rata-rata Speed</div>
-        <div class="dd-stat-value ${avgSpeed !== null && avgSpeed <= KPI_TARGETS.speedDays ? 'emerald' : 'amber'}">${avgSpeed !== null ? avgSpeed + ' hr' : '—'}</div>
-        <div class="dd-stat-sub">Target: ≤ ${KPI_TARGETS.speedDays} hari</div>
+        <div class="dd-stat-label">Rata-rata Speed (${kpiMode === 'net' ? 'Net' : 'Gross'})</div>
+        <div class="dd-stat-value ${avgSpeed !== null && avgSpeed <= getActiveSpeedTarget() ? 'emerald' : 'amber'}">${avgSpeed !== null ? avgSpeed + ' hr' : '—'}</div>
+        <div class="dd-stat-sub">Target: ≤ ${getActiveSpeedTarget()} hari kerja</div>
       </div>
-      <div class="dd-stat-card" data-status="fast" onclick="handleDesignerStatCardClick('fast')" role="button" tabindex="0" title="Klik untuk filter project Cepat (≤ 3 hari)">
+      <div class="dd-stat-card" data-status="fast" onclick="handleDesignerStatCardClick('fast')" role="button" tabindex="0" title="Klik untuk filter project Cepat (≤ ${statusThresholds.fastMax} hari)">
         <div class="dd-stat-label"><i class="ri-flashlight-fill"></i> Cepat</div>
         <div class="dd-stat-value cyan">${fastCount}</div>
-        <div class="dd-stat-sub">≤ 3 hari</div>
+        <div class="dd-stat-sub">≤ ${statusThresholds.fastMax} hari</div>
       </div>
-      <div class="dd-stat-card" data-status="normal" onclick="handleDesignerStatCardClick('normal')" role="button" tabindex="0" title="Klik untuk filter project Normal (4–14 hari)">
+      <div class="dd-stat-card" data-status="normal" onclick="handleDesignerStatCardClick('normal')" role="button" tabindex="0" title="Klik untuk filter project Normal (${statusThresholds.fastMax}–${statusThresholds.slowMin} hari)">
         <div class="dd-stat-label"><i class="ri-check-line"></i> Normal</div>
         <div class="dd-stat-value emerald">${normalCount}</div>
-        <div class="dd-stat-sub">4–14 hari</div>
+        <div class="dd-stat-sub">${statusThresholds.fastMax}–${statusThresholds.slowMin} hari</div>
       </div>
-      <div class="dd-stat-card" data-status="slow" onclick="handleDesignerStatCardClick('slow')" role="button" tabindex="0" title="Klik untuk filter project Lambat (> 14 hari)">
+      <div class="dd-stat-card" data-status="slow" onclick="handleDesignerStatCardClick('slow')" role="button" tabindex="0" title="Klik untuk filter project Lambat (> ${statusThresholds.slowMin} hari)">
         <div class="dd-stat-label"><i class="ri-time-line"></i> Lambat</div>
         <div class="dd-stat-value amber">${slowCount}</div>
-        <div class="dd-stat-sub">> 14 hari</div>
+        <div class="dd-stat-sub">> ${statusThresholds.slowMin} hari</div>
       </div>
       <div class="dd-stat-card" data-status="bottleneck" onclick="handleDesignerStatCardClick('bottleneck')" role="button" tabindex="0" title="Klik untuk filter project Bottleneck (> 7 hari)">
         <div class="dd-stat-label"><i class="ri-alarm-warning-fill"></i> Bottleneck</div>
@@ -2780,13 +4107,11 @@ function openDesignerDetail(designerName) {
     </div>
   `;
 
-  // Workflow stats for this designer
+  // Workflow stats for this designer (Primaprint Working Days)
   const getDesignerStageStats = (startKey, endKey) => {
     const diffs = records.map(r => {
-      const s = r[startKey] ? new Date(r[startKey]) : null;
-      const e = r[endKey] ? new Date(r[endKey]) : null;
-      if (!s || !e || isNaN(s) || isNaN(e)) return null;
-      return (e - s) / (1000 * 60 * 60 * 24);
+      if (!r[startKey] || !r[endKey]) return null;
+      return calculateWorkingDays(r[startKey], r[endKey]);
     }).filter(v => v !== null && v >= 0);
     if (diffs.length === 0) return { avg: null, count: 0 };
     return { avg: Math.round((diffs.reduce((a, b) => a + b, 0) / diffs.length) * 10) / 10, count: diffs.length };
@@ -3137,16 +4462,21 @@ function openDesignerDetail(designerName) {
 // Cached Odoo metadata
 let odooStages = [];
 let odooDesigners = [];
+let isOdooSyncing = false;
 
 // ===== Sync from Odoo =====
-async function syncFromOdoo() {
+async function syncFromOdoo(options = {}) {
+  const silent = !!(options && options.silent);
+  if (isOdooSyncing) return;
+  isOdooSyncing = true;
+
   const btn = document.getElementById('odooSyncBtn');
   const spinner = document.getElementById('odooSyncSpinner');
-  const label = btn.querySelector('.odoo-sync-label');
+  const label = btn ? btn.querySelector('.odoo-sync-label') : null;
 
-  btn.classList.add('syncing');
+  if (btn) btn.classList.add('syncing');
   if (spinner) spinner.style.display = '';
-  if (label) label.textContent = 'Syncing...';
+  if (label) label.textContent = silent ? 'Auto-sync...' : 'Syncing...';
 
   try {
     const resp = await fetch('/api/odoo/sync', { method: 'POST' });
@@ -3179,37 +4509,57 @@ async function syncFromOdoo() {
       // If Supabase is available, clear Supabase DB and upload new Odoo data
       if (supabaseClient) {
         try {
-          if (label) label.textContent = 'Updating Supabase...';
-          showToast(`Mengosongkan Supabase & mengimpor ${rawData.length} data baru dari Odoo...`, 'info');
+          if (label) label.textContent = silent ? 'Auto-sync...' : 'Updating Supabase...';
+          if (!silent) {
+            showToast(`Mengosongkan Supabase & mengimpor ${rawData.length} data baru dari Odoo...`, 'info');
+          }
           const importedCount = await uploadToSupabase(rawData);
           dataSource = 'supabase';
           updateDbStatus('connected');
           hideSyncButton();
-          updateDataTimestamp(`Supabase Database (Sync Odoo ${importedCount} records) — ${now}`);
-          showToast(`Berhasil sync Odoo & mengimpor ${importedCount} data ke Supabase Database!`, 'success');
+          updateDataTimestamp(`Supabase Database (Auto-Sync Odoo ${importedCount} records) — ${now}`);
+          showToast(
+            silent
+              ? `Auto-sync Odoo selesai (${importedCount} data terbaru)`
+              : `Berhasil sync Odoo & mengimpor ${importedCount} data ke Supabase Database!`,
+            'success'
+          );
         } catch (dbErr) {
           console.error('Supabase update error after Odoo sync:', dbErr);
           dataSource = 'json';
           updateDbStatus('disconnected');
           showSyncButton();
           updateDataTimestamp(`Odoo Sync (${result.total} records) — ${now}`);
-          showToast(`Sync Odoo berhasil, tapi gagal update Supabase: ${dbErr.message}`, 'warning');
+          if (!silent) {
+            showToast(`Sync Odoo berhasil, tapi gagal update Supabase: ${dbErr.message}`, 'warning');
+          }
         }
       } else {
         dataSource = 'json';
         updateDataTimestamp(`Odoo Sync (${result.total} records — ${result.active} aktif, ${result.archived} arsip) — ${now}`);
-        showToast(`Berhasil sync ${result.total} task dari Odoo`, 'success');
+        showToast(
+          silent
+            ? `Auto-sync Odoo selesai (${result.total} task terbaru)`
+            : `Berhasil sync ${result.total} task dari Odoo`,
+          'success'
+        );
       }
 
+      localStorage.setItem('kpi_last_odoo_sync_ts', String(Date.now()));
       processAndRender(rawData);
     } else {
       throw new Error(result.error || 'Unknown error');
     }
   } catch (e) {
-    console.error('Odoo sync error:', e);
-    showToast(`Gagal sync dari Odoo: ${e.message}`, 'error');
+    console.warn('Odoo sync error:', e);
+    if (!silent) {
+      showToast(`Gagal sync dari Odoo: ${e.message}`, 'error');
+    } else if (btn) {
+      btn.title = `Auto-sync Odoo gagal: ${e.message} (klik untuk coba lagi)`;
+    }
   } finally {
-    btn.classList.remove('syncing');
+    isOdooSyncing = false;
+    if (btn) btn.classList.remove('syncing');
     if (spinner) spinner.style.display = 'none';
     if (label) label.textContent = 'Sync Odoo';
   }
@@ -3434,6 +4784,8 @@ function openTaskEditModal(taskIndex) {
     { key: 'keluarPlat', label: 'Keluar Plat' },
     { key: 'progressRevisiAW', label: 'Progress Revisi AW' },
     { key: 'progressRevisiDummy', label: 'Progress Revisi Dummy' },
+    { key: 'desainDariPrima', label: 'Desain dari Prima' },
+    { key: 'desainPrimaSelesai', label: 'Desain Prima Selesai' },
   ];
 
   const timestampsHtml = timestampFields.map(f => {
@@ -3683,24 +5035,32 @@ function buildKpiContext() {
   // Total tasks
   const totalTasks = data.length;
 
-  // Average speed
-  const speeds = data.filter(r => r.speed !== null && r.speed >= 0).map(r => r.speed);
+  // Average speed & median (KPI 2027)
+  const validSpeedRecs = data.filter(r => r.speed !== null && r.speed >= 0);
+  const speeds = validSpeedRecs.map(r => r.speed);
   const avgSpeed = speeds.length > 0
     ? Math.round((speeds.reduce((a, b) => a + b, 0) / speeds.length) * 10) / 10
     : null;
+  const medianSpeed = calcMedian(speeds);
+  const avgClientWait = validSpeedRecs.length > 0
+    ? Math.round((validSpeedRecs.reduce((a, r) => a + (r.clientWaitDays || 0), 0) / validSpeedRecs.length) * 10) / 10
+    : 0;
+  const primaDesignCount = data.filter(r => r.isPrimaDesign).length;
 
-  // Designer breakdown
+  // Designer breakdown (with Contribution Points)
   const designerMap = {};
   data.forEach(r => {
     const d = (r.design || '').trim();
     if (!d || d === 'False') return;
-    if (!designerMap[d]) designerMap[d] = { count: 0, speeds: [] };
+    if (!designerMap[d]) designerMap[d] = { count: 0, speeds: [], points: 0 };
     designerMap[d].count++;
+    designerMap[d].points += (r.contributionPoints || 0);
     if (r.speed !== null && r.speed >= 0) designerMap[d].speeds.push(r.speed);
   });
   const designers = Object.entries(designerMap).map(([name, info]) => ({
     name: name.charAt(0).toUpperCase() + name.slice(1),
     count: info.count,
+    points: Math.round(info.points * 10) / 10,
     avgSpeed: info.speeds.length > 0
       ? Math.round((info.speeds.reduce((a, b) => a + b, 0) / info.speeds.length) * 10) / 10
       : null,
@@ -3717,11 +5077,11 @@ function buildKpiContext() {
     .sort((a, b) => b.count - a.count)
     .slice(0, 10);
 
-  // Bottlenecks (stuck > 7 hari)
+  // Bottlenecks (stuck > 7 hari kerja)
   const today = new Date();
   const bottlenecks = data.filter(r => r.speedStatus === 'bottleneck' || r.speedStatus === 'slow').map(r => {
     const latestDate = getLatestStageDate(r);
-    const stuckDays = latestDate ? Math.round((today - latestDate) / (1000 * 60 * 60 * 24)) : null;
+    const stuckDays = latestDate ? calculateWorkingDays(latestDate, today) : null;
     return {
       title: r.title || '-',
       designer: r.design || '-',
@@ -3731,14 +5091,12 @@ function buildKpiContext() {
     };
   }).filter(b => b.days !== null).sort((a, b) => b.days - a.days).slice(0, 10);
 
-  // Workflow averages
+  // Workflow averages (Primaprint Working Days)
   const getWfAvg = (startKey, endKey) => {
     const diffs = data.map(r => {
-      const s = r[startKey] ? new Date(r[startKey]) : null;
-      const e = r[endKey] ? new Date(r[endKey]) : null;
-      if (!s || !e) return null;
-      const d = (e - s) / (1000 * 60 * 60 * 24);
-      return d >= 0 ? d : null;
+      if (!r[startKey] || !r[endKey]) return null;
+      const d = calculateWorkingDays(r[startKey], r[endKey]);
+      return d !== null && d >= 0 ? d : null;
     }).filter(v => v !== null);
     if (!diffs.length) return null;
     return { avg: Math.round((diffs.reduce((a, b) => a + b, 0) / diffs.length) * 10) / 10, count: diffs.length };
@@ -3763,7 +5121,20 @@ function buildKpiContext() {
     noData: data.filter(r => r.speedStatus === 'no-data').length,
   };
 
-  return { totalTasks, avgSpeed, designers, stageDistribution, bottlenecks, workflowAvg, kpiCounts };
+  return {
+    totalTasks,
+    kpiMode,
+    targetSpeedDays: getActiveSpeedTarget(),
+    avgSpeed,
+    medianSpeed,
+    avgClientWait,
+    primaDesignCount,
+    designers,
+    stageDistribution,
+    bottlenecks,
+    workflowAvg,
+    kpiCounts
+  };
 }
 
 function getLatestStageDate(r) {
@@ -3892,7 +5263,14 @@ async function sendAiMessage(message) {
     typingEl.remove();
 
     if (data.reply) {
-      renderAiMessage('assistant', data.reply);
+      let replyWithSources = data.reply;
+      if (Array.isArray(data.kbSources) && data.kbSources.length > 0) {
+        const srcList = data.kbSources
+          .map(s => s.url ? `[${s.title}](${s.url})` : s.title)
+          .join(' • ');
+        replyWithSources += `\n\n_Referensi KB: ${srcList}_`;
+      }
+      renderAiMessage('assistant', replyWithSources);
       aiMessageHistory.push({ role: 'assistant', text: data.reply });
     } else {
       renderAiMessage('assistant', `Gagal mendapatkan respons: ${data.error || 'Unknown error'}`);
@@ -4233,14 +5611,12 @@ function computeReportStats(records) {
     };
   }).sort((a, b) => b.count - a.count);
 
-  // Workflow Stages Breakdown
+  // Workflow Stages Breakdown (Primaprint Working Days)
   const calcWfStage = (startKey, endKey, label) => {
     const diffs = records.map(r => {
-      const s = r[startKey] ? new Date(r[startKey]) : null;
-      const e = r[endKey] ? new Date(r[endKey]) : null;
-      if (!s || !e || isNaN(s) || isNaN(e)) return null;
-      const d = (e - s) / (1000 * 60 * 60 * 24);
-      return d >= 0 ? d : null;
+      if (!r[startKey] || !r[endKey]) return null;
+      const d = calculateWorkingDays(r[startKey], r[endKey]);
+      return d !== null && d >= 0 ? d : null;
     }).filter(v => v !== null);
 
     const count = diffs.length;
@@ -4277,9 +5653,8 @@ function computeReportStats(records) {
   })).slice(-12);
 
   // Top Delayed / Bottleneck Projects
-  const today = new Date();
   const delayedProjects = records
-    .filter(r => r.speedStatus === 'slow' || r.speedStatus === 'bottleneck' || (r.speed !== null && r.speed > 12))
+    .filter(r => r.speedStatus === 'slow' || r.speedStatus === 'bottleneck' || (r.speed !== null && r.speed > getActiveSpeedTarget()))
     .map(r => {
       const dur = r.speed !== null ? r.speed : 0;
       return {
@@ -4583,7 +5958,7 @@ async function buildPptxPresentation(criteria, stats, insights) {
   // 3 Info Cards at Bottom
   const coverCards = [
     { title: 'DATA DIANALISIS', val: `${stats.total} Project`, sub: `${stats.completed} project selesai`, color: C.CYAN },
-    { title: 'RATA-RATA DURASI', val: `${stats.avgSpeed} Hari`, sub: `Target KPI: ≤ ${KPI_TARGETS.speedDays} Hari`, color: C.AMBER },
+    { title: 'RATA-RATA DURASI', val: `${stats.avgSpeed} Hari`, sub: `Target ${kpiMode === 'net' ? 'Net' : 'Gross'}: ≤ ${getActiveSpeedTarget()} Hari Kerja`, color: C.AMBER },
     { title: 'AI ANALYTICS', val: criteria.useAi ? 'Gemini AI Active' : 'Statistical Model', sub: `Tone: ${criteria.tone}`, color: C.EMERALD }
   ];
 
@@ -4617,7 +5992,7 @@ async function buildPptxPresentation(criteria, stats, insights) {
     // 4 KPI Metric Cards across the top
     const kpiMetrics = [
       { label: 'TOTAL PROJECT', val: `${stats.total}`, sub: 'Volume dianalisis', color: C.CYAN },
-      { label: 'RATA-RATA DURASI', val: `${stats.avgSpeed} Hari`, sub: `Target: ≤ ${KPI_TARGETS.speedDays} hari`, color: C.AMBER },
+      { label: 'RATA-RATA DURASI', val: `${stats.avgSpeed} Hari`, sub: `Target ${kpiMode === 'net' ? 'Net' : 'Gross'}: ≤ ${getActiveSpeedTarget()} hr kerja`, color: C.AMBER },
       { label: 'ON-TARGET / CEPAT', val: `${stats.onTargetPct}%`, sub: `${stats.fastCount} project ≤ 3 hari`, color: C.EMERALD },
       { label: 'BOTTLENECK', val: `${stats.bottleneckCount + stats.slowCount}`, sub: 'Project > 14 hari', color: C.RED }
     ];

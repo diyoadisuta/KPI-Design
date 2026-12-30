@@ -90,6 +90,8 @@ FIELD_MAP = {
     'keluarPlat': 'keluar_plat',
     'progressRevisiAW': 'progress_revisi_aw',
     'progressRevisiDummy': 'progress_revisi_dummy',
+    'desainDariPrima': 'desain_dari_prima',
+    'desainPrimaSelesai': 'desain_prima_selesai',
     'manufactureBaru': 'manufacture_baru',
     'manufactureRepeat': 'manufacture_repeat',
     'manufactureRepeatPerubahan': 'manufacture_repeat_perubahan',

@@ -96,7 +96,29 @@ export default async (req) => {
         )
       : [];
 
-    const converted = tasks.map((t) => convertTask(t, dojobMap));
+    const allTagIds = [
+      ...new Set(
+        tasks.flatMap((t) => (Array.isArray(t.tag_ids) ? t.tag_ids : [])).filter((id) => typeof id === 'number')
+      ),
+    ];
+    let tagNameMap = {};
+    if (allTagIds.length) {
+      try {
+        const tagRecords = await odooExecute(
+          cfg,
+          uid,
+          'project.tags',
+          'search_read',
+          [[['id', 'in', allTagIds]]],
+          { fields: ['id', 'name'] }
+        );
+        tagNameMap = Object.fromEntries(tagRecords.map((tg) => [tg.id, tg.name || '']));
+      } catch {
+        tagNameMap = {};
+      }
+    }
+
+    const converted = tasks.map((t) => convertTask(t, dojobMap, tagNameMap));
     const activeCount = tasks.filter((t) => t.active).length;
     const archivedCount = tasks.length - activeCount;
 

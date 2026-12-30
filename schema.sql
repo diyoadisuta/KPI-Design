@@ -37,6 +37,8 @@ CREATE TABLE IF NOT EXISTS kpi_projects (
   keluar_plat                 TIMESTAMPTZ,
   progress_revisi_aw          TIMESTAMPTZ,
   progress_revisi_dummy       TIMESTAMPTZ,
+  desain_dari_prima           TIMESTAMPTZ,
+  desain_prima_selesai        TIMESTAMPTZ,
   manufacture_baru            BOOLEAN DEFAULT FALSE,
   manufacture_repeat          BOOLEAN DEFAULT FALSE,
   manufacture_repeat_perubahan BOOLEAN DEFAULT FALSE,
@@ -53,11 +55,22 @@ CREATE INDEX IF NOT EXISTS idx_kpi_title ON kpi_projects(title);
 -- Enable Row Level Security (RLS)
 ALTER TABLE kpi_projects ENABLE ROW LEVEL SECURITY;
 
--- RLS Policy: internal tool — full akses untuk semua user
-CREATE POLICY "Allow public read"   ON kpi_projects FOR SELECT USING (true);
-CREATE POLICY "Allow public insert" ON kpi_projects FOR INSERT WITH CHECK (true);
-CREATE POLICY "Allow public update" ON kpi_projects FOR UPDATE USING (true);
-CREATE POLICY "Allow public delete" ON kpi_projects FOR DELETE USING (true);
+-- RLS Policy: internal tool — full akses untuk semua user (idempotent)
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'kpi_projects' AND policyname = 'Allow public read') THEN
+    CREATE POLICY "Allow public read"   ON kpi_projects FOR SELECT USING (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'kpi_projects' AND policyname = 'Allow public insert') THEN
+    CREATE POLICY "Allow public insert" ON kpi_projects FOR INSERT WITH CHECK (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'kpi_projects' AND policyname = 'Allow public update') THEN
+    CREATE POLICY "Allow public update" ON kpi_projects FOR UPDATE USING (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'kpi_projects' AND policyname = 'Allow public delete') THEN
+    CREATE POLICY "Allow public delete" ON kpi_projects FOR DELETE USING (true);
+  END IF;
+END $$;
 
 -- Trigger untuk auto-update updated_at
 CREATE OR REPLACE FUNCTION update_updated_at()
@@ -68,7 +81,41 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+DROP TRIGGER IF EXISTS trigger_update_timestamp ON kpi_projects;
 CREATE TRIGGER trigger_update_timestamp
   BEFORE UPDATE ON kpi_projects
+  FOR EACH ROW
+  EXECUTE FUNCTION update_updated_at();
+
+-- Migrasi aman untuk database existing (Kategori Baru 2027: Desain dari Prima)
+ALTER TABLE kpi_projects ADD COLUMN IF NOT EXISTS desain_dari_prima TIMESTAMPTZ;
+ALTER TABLE kpi_projects ADD COLUMN IF NOT EXISTS desain_prima_selesai TIMESTAMPTZ;
+
+-- Tabel Pengaturan CMS KPI Terpusat (Disinkronkan ke semua perangkat)
+CREATE TABLE IF NOT EXISTS kpi_settings (
+  key         TEXT PRIMARY KEY,
+  value       JSONB NOT NULL,
+  updated_by  TEXT DEFAULT 'admin',
+  updated_at  TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE kpi_settings ENABLE ROW LEVEL SECURITY;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'kpi_settings' AND policyname = 'Allow public read settings') THEN
+    CREATE POLICY "Allow public read settings" ON kpi_settings FOR SELECT USING (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'kpi_settings' AND policyname = 'Allow public insert settings') THEN
+    CREATE POLICY "Allow public insert settings" ON kpi_settings FOR INSERT WITH CHECK (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'kpi_settings' AND policyname = 'Allow public update settings') THEN
+    CREATE POLICY "Allow public update settings" ON kpi_settings FOR UPDATE USING (true);
+  END IF;
+END $$;
+
+DROP TRIGGER IF EXISTS trigger_update_settings_timestamp ON kpi_settings;
+CREATE TRIGGER trigger_update_settings_timestamp
+  BEFORE UPDATE ON kpi_settings
   FOR EACH ROW
   EXECUTE FUNCTION update_updated_at();

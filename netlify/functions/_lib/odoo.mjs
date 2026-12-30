@@ -49,7 +49,11 @@ export function getOdooConfig() {
 export async function jsonRpc(url, service, method, args) {
   const resp = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    },
     body: JSON.stringify({
       jsonrpc: '2.0',
       method: 'call',
@@ -115,23 +119,43 @@ export function odooDateToIso(val) {
   return val;
 }
 
-export function convertTask(task, dojobMap) {
+export function resolveDojobField(taskDoVal) {
+  const doId = Array.isArray(taskDoVal) ? taskDoVal[0] : taskDoVal;
+  if (DOJOB_FIELD_MAP[doId]) return DOJOB_FIELD_MAP[doId];
+  if (Array.isArray(taskDoVal) && taskDoVal.length === 2 && taskDoVal[1]) {
+    const nameNorm = String(taskDoVal[1]).trim().toLowerCase();
+    if (nameNorm.includes('desain prima selesai') || nameNorm.includes('design prima selesai')) {
+      return 'desainPrimaSelesai';
+    }
+    if (nameNorm.includes('desain dari prima') || nameNorm.includes('design dari prima')) {
+      return 'desainDariPrima';
+    }
+  }
+  return null;
+}
+
+export function convertTask(task, dojobMap, tagNameMap = {}) {
   const taskId = task.id;
   const tagIds = Array.isArray(task.tag_ids) ? task.tag_ids : [];
-  const manufactureBaru = tagIds.includes(TAG_BARU);
-  const manufactureRepeat = tagIds.includes(TAG_REPEAT);
+  const tagNamesLower = tagIds.map((tid) => String(tagNameMap[tid] || '').trim().toLowerCase());
+
+  const manufactureBaru = tagIds.includes(TAG_BARU) || tagNamesLower.some((n) => n.includes('baru'));
+  const manufactureRepeatPerubahan = tagNamesLower.some((n) => n.includes('perubahan') || n.includes('revisi'));
+  const manufactureRepeat =
+    (tagIds.includes(TAG_REPEAT) || tagNamesLower.some((n) => n.includes('repeat'))) &&
+    !manufactureRepeatPerubahan;
 
   const tagsList = [];
   if (manufactureBaru) tagsList.push('Baru');
-  if (manufactureRepeat) tagsList.push('Repeat');
+  if (manufactureRepeatPerubahan) tagsList.push('Repeat Perubahan');
+  else if (manufactureRepeat) tagsList.push('Repeat');
 
   const dojobRecords = dojobMap.get(taskId) || [];
   const dojobTimestamps = {};
   const dojobIds = {};
 
   for (const dj of dojobRecords) {
-    const doId = Array.isArray(dj.task_do_id) ? dj.task_do_id[0] : dj.task_do_id;
-    const fieldName = DOJOB_FIELD_MAP[doId];
+    const fieldName = resolveDojobField(dj.task_do_id);
     if (fieldName) {
       dojobTimestamps[fieldName] = odooDatetimeToIso(dj.do_date);
       dojobIds[fieldName] = dj.id;
@@ -177,9 +201,11 @@ export function convertTask(task, dojobMap) {
     keluarPlat: dojobTimestamps.keluarPlat || null,
     progressRevisiAW: dojobTimestamps.progressRevisiAW || null,
     progressRevisiDummy: dojobTimestamps.progressRevisiDummy || null,
+    desainDariPrima: dojobTimestamps.desainDariPrima || null,
+    desainPrimaSelesai: dojobTimestamps.desainPrimaSelesai || null,
     manufactureBaru,
     manufactureRepeat,
-    manufactureRepeatPerubahan: false,
+    manufactureRepeatPerubahan,
   };
 }
 

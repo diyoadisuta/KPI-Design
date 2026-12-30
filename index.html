@@ -21,7 +21,7 @@
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <!-- Remix Icon Library -->
   <link href="https://cdn.jsdelivr.net/npm/remixicon@4.5.0/fonts/remixicon.css" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=29">
+  <link rel="stylesheet" href="style.css?v=32">
   <link rel="icon" href="LogoPP.jpg" type="image/x-icon">
   <!-- Chart.js -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
@@ -87,6 +87,10 @@
           <i class="ri-book-open-line"></i>
           <span>Panduan</span>
         </button>
+        <button class="guide-quick-btn" id="openCmsBtn" title="Buka CMS Pengaturan KPI (Khusus Admin)" aria-label="CMS Admin">
+          <i class="ri-shield-keyhole-line"></i>
+          <span>CMS Admin</span>
+        </button>
         <button class="odoo-sync-btn" id="odooSyncBtn" title="Tarik data terbaru dari Odoo">
           <i class="ri-refresh-line"></i>
           <span class="odoo-sync-label">Sync Odoo</span>
@@ -114,6 +118,26 @@
         <span id="updateTimestamp">Belum ada data diupload</span>
       </div>
       <div class="update-right-group">
+        <div class="skip-review-toggle"
+          title="Mode Net Internal memisahkan waktu tunggu ACC klien (Send→ACC) dari durasi kerja murni designer. Mode Gross menampilkan total durasi ujung-ke-ujung (target ≤ 12 hari).">
+          <span class="skip-review-label">Mode KPI</span>
+          <label class="toggle-switch small">
+            <input type="checkbox" id="kpiModeToggle" checked>
+            <span class="toggle-slider"></span>
+          </label>
+          <span class="kpi-mode-badge net-mode" id="kpiModeBadge">Net Internal</span>
+        </div>
+        <button type="button" class="holiday-calendar-btn" id="openHolidayModalBtn"
+          title="Lihat atau atur daftar tanggal merah kantor di CMS (Non-Admin: Read-Only)">
+          <i class="ri-calendar-close-line"></i>
+          <span>Kalender Libur</span>
+          <span class="holiday-count-pill" id="holidayCountBadge">0</span>
+        </button>
+        <button type="button" class="holiday-calendar-btn" id="openTierModalBtn"
+          title="Lihat atau atur pemetaan Tier Produk A/B/C di CMS (Non-Admin: Read-Only)">
+          <i class="ri-medal-line"></i>
+          <span>Tier Produk</span>
+        </button>
         <div class="skip-review-toggle"
           title="Jika aktif, perhitungan kecepatan hanya sampai Lempar File ke CTP (tanpa fallback ke Review)">
           <span class="skip-review-label">Skip Review</span>
@@ -181,9 +205,19 @@
           <option value="progress">Dalam Proses</option>
           <option value="no-data">Belum Ada Data Selesai</option>
           <option value="anomaly">Anomali (Selisih Negatif)</option>
+          <option value="prima-design">Desain dari Prima (2027)</option>
         </select>
       </div>
       <button class="filter-reset" id="filterReset">Reset Filter</button>
+    </div>
+
+    <!-- Policy Announcement Banner (Controlled via CMS Admin) -->
+    <div class="policy-banner" id="policyBanner" hidden>
+      <div class="policy-banner-icon"><i class="ri-megaphone-line"></i></div>
+      <div class="policy-banner-content">
+        <strong id="policyBannerTitle">Kebijakan KPI Aktif</strong>
+        <span id="policyBannerText"></span>
+      </div>
     </div>
 
     <!-- Navigation Bar -->
@@ -211,6 +245,10 @@
       <button class="nav-tab" data-tab="guide">
         <span class="nav-tab-icon"><i class="ri-book-open-line"></i></span>
         <span class="nav-tab-label">Panduan &amp; SOP</span>
+      </button>
+      <button class="nav-tab" data-tab="cms">
+        <span class="nav-tab-icon"><i class="ri-shield-keyhole-line"></i></span>
+        <span class="nav-tab-label">CMS Admin</span>
       </button>
     </nav>
 
@@ -283,7 +321,7 @@
         <div class="section-header" style="display:flex;justify-content:space-between;align-items:center;">
           <div>
             <h2 class="section-title"><i class="ri-focus-3-line section-title-icon"></i> KPI Scorecard per Designer</h2>
-            <p class="section-subtitle">Standard on target: Kecepatan ≤ 12 hari &amp; ≥ 16 project/bulan</p>
+            <p class="section-subtitle" id="scorecardTargetSubtitle">Target Kecepatan Net Internal ≤ 8 hari kerja (Gross ≤ 12 hari) • Poin Kontribusi Tier A/B/C</p>
           </div>
           <button class="manage-designer-btn" id="manageDesignerBtn">
             <i class="ri-settings-4-line"></i>
@@ -492,6 +530,37 @@
             <canvas id="chartWorkflow"></canvas>
           </div>
         </div>
+
+        <!-- Monitoring Khusus Kategori Baru 2027: Desain dari Prima (Non-Bobot KPI Prepress) -->
+        <div class="prima-design-section" id="primaDesignSection">
+          <div class="prima-design-header">
+            <div>
+              <h3 class="prima-design-title">
+                <i class="ri-brush-ai-line"></i> Monitoring "Desain dari Prima"
+                <span class="prima-non-kpi-badge">Tracking Terpisah • Non-Bobot Prepress</span>
+              </h3>
+              <p class="prima-design-subtitle">Pelacakan pengerjaan desain kreatif dari nol (<code>Desain dari Prima</code> → <code>Desain Prima Selesai</code>) bagi customer yang belum memiliki file/artwork. Tidak memengaruhi skor/bobot KPI Prepress.</p>
+            </div>
+          </div>
+          <div class="prima-stats-grid" id="primaStatsGrid">
+            <div class="prima-stat-card">
+              <div class="prima-stat-label">Total Order Desain Prima</div>
+              <div class="prima-stat-val" id="primaTotalCount">0</div>
+              <div class="prima-stat-sub" id="primaStatusSplit">0 selesai • 0 proses</div>
+            </div>
+            <div class="prima-stat-card">
+              <div class="prima-stat-label">Rata-rata Durasi Kerja</div>
+              <div class="prima-stat-val" id="primaAvgDays">—</div>
+              <div class="prima-stat-sub" id="primaMedianDays">Median: — hari kerja</div>
+            </div>
+            <div class="prima-stat-card">
+              <div class="prima-stat-label">Designer Terlibat</div>
+              <div class="prima-stat-val" id="primaDesignerCount">0</div>
+              <div class="prima-stat-sub">pengerjaan kreatif dari nol</div>
+            </div>
+          </div>
+          <div class="prima-designer-list" id="primaDesignerList"></div>
+        </div>
       </section>
     </div>
 
@@ -536,6 +605,8 @@
                 <th data-col="fileIn" data-sort="none">File In</th>
                 <th data-col="lemparFileKeCTP" data-sort="none">Lempar CTP</th>
                 <th data-col="review" data-sort="none">Review</th>
+                <th data-col="clientWaitDays" data-sort="none">Tunggu Klien</th>
+                <th data-col="contributionPoints" data-sort="none">Tier &amp; Poin</th>
                 <th data-col="speed" data-sort="none">Kecepatan</th>
                 <th data-col="status" data-sort="none">Status</th>
               </tr>
@@ -686,11 +757,11 @@
                   <span class="guide-feature-badge amber"><i class="ri-flow-chart"></i> Tab 3: Analisis Workflow</span>
                   <button type="button" class="guide-jump-btn" onclick="switchTab('workflow')">Buka Tab <i class="ri-arrow-right-up-line"></i></button>
                 </div>
-                <h4>Evaluasi Durasi Tiap Tahapan Proses</h4>
+                <h4>Evaluasi Durasi Tiap Tahapan &amp; Monitoring Desain dari Prima</h4>
                 <ul class="guide-list">
-                  <li><strong>4 Kelompok Proses:</strong> Memecah durasi rata-rata ke dalam <em>Proses Artwork (AW)</em>, <em>Proses Digital Proof</em>, <em>Proses Dummy</em>, serta <em>Layout, CTP &amp; Review</em>.</li>
-                  <li><strong>Interaksi Klik Tahapan (Drilldown):</strong> Klik salah satu kotak tahapan (yang memiliki tanda <code>↗</code> saat di-hover) untuk membuka <strong>Modal Detail Tahapan Workflow</strong>, lengkap dengan fitur pencarian dan pengurutan proyek dari durasi terlama hingga tercepat.</li>
-                  <li><strong>Grafik Perbandingan Tahapan:</strong> Memvisualisasikan titik <em>bottleneck</em> terlama di seluruh alur kerja.</li>
+                  <li><strong>4 Kelompok Proses (Hari Kerja + Median):</strong> Memecah durasi rata-rata &amp; median hari kerja ke dalam <em>Proses Artwork (AW)</em>, <em>Proses Digital Proof</em>, <em>Proses Dummy</em>, serta <em>Layout, CTP &amp; Review</em>.</li>
+                  <li><strong>Interaksi Klik Tahapan (Drilldown):</strong> Klik salah satu kotak tahapan untuk membuka <strong>Modal Detail Tahapan Workflow</strong>, lengkap dengan pencarian dan pengurutan durasi.</li>
+                  <li><strong>Monitoring "Desain dari Prima" (2027):</strong> Panel khusus untuk melacak layanan pembuatan desain kreatif dari nol (<code>Desain dari Prima</code> &rarr; <code>Desain Prima Selesai</code>) tanpa memengaruhi bobot penilaian Prepress.</li>
                 </ul>
               </div>
 
@@ -714,10 +785,10 @@
                   <span class="guide-feature-badge cyan"><i class="ri-table-line"></i> Tab 5: Detail Data</span>
                   <button type="button" class="guide-jump-btn" onclick="switchTab('table')">Buka Tab <i class="ri-arrow-right-up-line"></i></button>
                 </div>
-                <h4>Tabel Data Lengkap, Pencarian &amp; Pengurutan</h4>
+                <h4>Tabel Data Lengkap, Kolom Tunggu Klien &amp; Pengurutan</h4>
                 <ul class="guide-list">
-                  <li><strong>Pencarian Cepat:</strong> Ketik judul project, nama customer, jenis produk, atau nama desainer pada kolom pencarian tabel.</li>
-                  <li><strong>Sorting Kolom:</strong> Klik judul kolom tabel (<em>Title, Customer, Produk, Designer, File In, Lempar CTP, Review, Kecepatan, Status</em>) untuk mengurutkan naik (<code>▲</code>) atau turun (<code>▼</code>).</li>
+                  <li><strong>Pencarian &amp; Filter Khusus:</strong> Ketik judul project, customer, produk, atau desainer, atau gunakan filter status <em>Desain dari Prima (2027)</em>.</li>
+                  <li><strong>Transparansi Tunggu Klien:</strong> Dilengkapi kolom <strong>Tunggu Klien</strong> serta tooltip perbandingan <em>Net Internal | Gross | Tunggu Klien</em> pada kolom Kecepatan.</li>
                   <li><strong>Highlight Anomali:</strong> Baris dengan selisih tanggal negatif ditandai latar kemerahan agar mudah diperiksa dan diperbaiki.</li>
                 </ul>
               </div>
@@ -729,32 +800,35 @@
             <div class="guide-block-header">
               <div class="guide-block-icon emerald"><i class="ri-calculator-line"></i></div>
               <div>
-                <h3 class="guide-block-title">3. Rumus Perhitungan KPI, Mode Skip Review &amp; Kamus Status</h3>
-                <p class="guide-block-desc">Aturan matematis yang digunakan aplikasi untuk menghitung kecepatan, skor KPI, dan status proyek.</p>
+                <h3 class="guide-block-title">3. Rumus KPI 2027 (Net Internal vs Gross), Hari Kerja &amp; Kamus Status</h3>
+                <p class="guide-block-desc">Aturan matematis KPI 2027 berbasis Hari Kerja Primaprint, pemisahan Waktu Tunggu Klien, Mean &amp; Median, serta Kalender Libur Kantor.</p>
               </div>
             </div>
 
             <div class="guide-kpi-grid">
               <div class="guide-formula-card">
-                <h4><i class="ri-function-line"></i> Rumus Kecepatan Kerja (Lead Time KPI)</h4>
+                <h4><i class="ri-function-line"></i> Rumus Kecepatan Kerja (KPI 2027 — Full Net Internal)</h4>
                 <div class="guide-formula-box">
-                  <code>Kecepatan (Hari) = Tanggal Selesai (CTP / Review) &minus; Tanggal File In</code>
+                  <code>Gross = Hari Kerja (File In &rarr; CTP / Review) &nbsp;[Target &le; 12 hari kerja]</code><br>
+                  <code><strong>Net Internal = Gross &minus; Tunggu Klien &nbsp;[Target &le; 8 hari kerja]</strong></code><br>
+                  <code>Poin Kontribusi = Poin Tier Produk (A:3 / B:2 / C:1) &times; Pengali Job (Baru:1,5&times; / Repeat Perubahan:1,0&times; / Repeat:0,6&times;)</code>
                 </div>
                 <p class="guide-formula-note">
-                  <strong>Titik Mulai (Start Timer):</strong> Diambil dari timestamp <code>File In</code> (Hari ke-0).<br>
-                  <strong>Titik Akhir (Stop Timer):</strong> Mengacu pada timestamp <code>Lempar File ke CTP</code> (atau fallback ke <code>Review</code> sesuai pengaturan saklar <em>Skip Review</em>).
+                  <strong>Penilaian Tanpa Penalti Kuota 16 Project/Bulan:</strong> Status <em>On Target / Off Target</em> pada Scorecard Designer dinilai murni dari pencapaian <strong>Kecepatan</strong> (Net &le; 8 hari kerja atau Gross &le; 12 hari kerja), sementara beban/kompleksitas kerja ditampilkan sebagai <strong>Total Poin Kontribusi (Tier A/B/C)</strong>.<br>
+                  <strong>Jam Kerja Operasional Primaprint:</strong> Senin&ndash;Jumat <code>08:00&ndash;17:00</code> (<strong>9 jam = 1,0 hari kerja</strong>), Sabtu <code>08:00&ndash;13:00</code> (<strong>5 jam &approx; 0,6 hari kerja</strong>), <strong>Minggu &amp; Tanggal Merah Kantor = 0 jam (Libur)</strong>.<br>
+                  <strong>Pengaturan Fleksibel:</strong> Gunakan tombol <strong>Kalender Libur</strong> untuk tanggal merah kantor dan <strong>Tier Produk</strong> untuk menyesuaikan pemetaan produk ke Tier A/B/C.
                 </p>
 
                 <div class="guide-skip-review-info">
-                  <h5><i class="ri-toggle-line"></i> Perbedaan Mode Saklar "Skip Review" di Bar Atas:</h5>
+                  <h5><i class="ri-toggle-line"></i> Saklar Mode KPI &amp; Skip Review di Bar Atas:</h5>
                   <div class="guide-mode-comparison">
                     <div class="guide-mode-item">
-                      <span class="skip-review-badge ctp-review">CTP + Review (Default)</span>
-                      <p>Jika tanggal <em>Lempar File ke CTP</em> sudah ada, gunakan tanggal tersebut. Jika kosong tetapi tanggal <em>Review</em> sudah terisi, gunakan tanggal <em>Review</em> sebagai titik selesai.</p>
+                      <span class="kpi-mode-badge net-mode">Mode KPI: Net Internal (Default)</span>
+                      <p>Memisahkan seluruh <em>Waktu Tunggu Klien</em> agar menampilkan kecepatan murni internal tim desain. Matikan saklar untuk melihat <strong>Gross (&le; 12 hari kerja)</strong> ujung-ke-ujung.</p>
                     </div>
                     <div class="guide-mode-item">
-                      <span class="skip-review-badge ctp-only">CTP Only (Skip Review Aktif)</span>
-                      <p>Perhitungan kecepatan murni <strong>hanya</strong> menggunakan tanggal <em>Lempar File ke CTP</em>. Proyek yang baru sampai tahap <em>Review</em> tetap dihitung masih berjalan (<em>Progress</em>).</p>
+                      <span class="skip-review-badge ctp-review">Skip Review: CTP + Review / CTP Only</span>
+                      <p>Saat nonaktif (<em>CTP + Review</em>), project tanpa tanggal CTP akan fallback ke tanggal <em>Review</em>. Saat aktif (<em>CTP Only</em>), titik selesai murni hanya menggunakan <em>Lempar File ke CTP</em>.</p>
                     </div>
                   </div>
                 </div>
@@ -919,8 +993,11 @@
               <div class="guide-alert-box">
                 <i class="ri-information-fill"></i>
                 <div>
-                  <strong>Aturan Hold / Freeze Time (&gt; 5 Hari) &amp; Zero Reject CTP:</strong>
-                  Apabila keterlambatan murni disebabkan oleh Klien/Marketing yang menahan konfirmasi ACC AW atau ACC Dummy melebihi batas wajar (<strong>&gt; 5 hari</strong> tanpa kabar), masa tunggu tersebut dicatat sebagai faktor pengurang (eksklusi) beban keterlambatan tim Desain. Selain itu, file yang sudah dilempar ke CTP wajib memenuhi prinsip <strong>Zero Reject</strong> (tidak dikembalikan karena salah ukuran plat, layer pisau belum mati, atau salah versi ACC).
+                  <strong>Pemisahan Waktu Tunggu Klien (Full Net Internal), Kategori "Desain dari Prima" (2027) &amp; Zero Reject CTP:</strong><br>
+                  &bull; <strong>Full Net Internal:</strong> Seluruh waktu tunggu konfirmasi ACC dari Klien/Marketing (AW, Digital Proof, dan Dummy) otomatis dipisahkan dari durasi kerja murni designer, sementara <strong>Target Gross tetap &le; 12 Hari Kerja</strong>.<br>
+                  &bull; <strong>Kategori Baru 2027 ("Desain dari Prima" &rarr; "Desain Prima Selesai"):</strong> Khusus customer yang belum memiliki file/artwork sehingga dikerjakan dari nol di Prima. Tahapan ini dipantau terpisah pada panel <em>Monitoring Desain dari Prima</em> di tab <strong>Analisis Workflow</strong> dan <strong>tidak memengaruhi bobot/penilaian KPI Prepress</strong>.<br>
+                  &bull; <strong>Zero Reject CTP:</strong> File yang sudah dilempar ke CTP wajib bebas kesalahan internal (ukuran plat, layer pisau non-cetak, dan kesesuaian revisi ACC terakhir).<br>
+                  &bull; <strong>Knowledge Base Resmi Prima Print (<a href="https://kb.primaprint.co.id" target="_blank" rel="noopener">kb.primaprint.co.id</a>):</strong> Terhubung langsung ke AI KPI Assistant untuk merujuk <em>SOP Workflow &amp; Manual Teknis Divisi Prepress</em>, <em>Checklist Kebutuhan Review Job Design (Cetak F4)</em>, <em>SOP Pemilihan Tool AI</em>, <em>Ide dan Solusi</em>, serta notulensi rapat terbaru.
                 </div>
               </div>
             </div>
@@ -1085,6 +1162,252 @@
           <button class="workflow-drilldown-btn secondary" id="wfDrilldownCloseBtn">Tutup</button>
         </div>
       </div>
+    </div>
+
+    <!-- Tab 7: CMS Pengaturan KPI (Admin-Only Edit, Non-Admin Read-Only) -->
+    <div class="tab-content" id="tabCms">
+      <section class="cms-section">
+
+        <!-- Lock Screen + Read-Only View for Non-Admin -->
+        <div id="cmsLockWrapper">
+          <div class="cms-lock-card" id="cmsLockScreen">
+            <div class="cms-lock-icon"><i class="ri-shield-keyhole-line"></i></div>
+            <div class="cms-lock-body">
+              <div class="cms-lock-title-row">
+                <h3>CMS Pengaturan KPI Terpusat</h3>
+                <span class="cms-readonly-badge"><i class="ri-eye-line"></i> Mode Read-Only (Non-Admin)</span>
+              </div>
+              <p>Hanya <strong>Admin</strong> yang dapat mengubah target SLA, jam kerja, kalender libur, bobot Tier A/B/C, status designer, dan banner kebijakan. Masukkan PIN Admin untuk membuka mode edit.</p>
+              <form class="cms-auth-form" id="cmsAuthForm">
+                <input type="password" id="cmsPinInput" class="pptx-input cms-pin-input" placeholder="Masukkan PIN Admin..." autocomplete="current-password" required>
+                <button type="submit" class="pptx-btn primary" id="cmsLoginBtn">
+                  <i class="ri-lock-unlock-line"></i> Masuk CMS
+                </button>
+              </form>
+              <div class="cms-auth-error" id="cmsAuthError" hidden></div>
+            </div>
+          </div>
+
+          <!-- Read-Only Summary of Active Rules for Non-Admin -->
+          <div class="cms-readonly-summary" id="cmsReadOnlySummary">
+            <!-- Populated dynamically by renderCmsReadOnlySummary() -->
+          </div>
+        </div>
+
+        <!-- Full Editable CMS Workspace (Visible only after Admin PIN Verification) -->
+        <div id="cmsWorkspace" hidden>
+          <div class="cms-topbar">
+            <div>
+              <h2 class="section-title"><i class="ri-sliders-line section-title-icon"></i> CMS Pengaturan KPI <span class="cms-admin-badge"><i class="ri-shield-check-line"></i> Admin Aktif</span></h2>
+              <p class="section-subtitle" id="cmsSyncStatusText">Pengaturan disinkronkan via Supabase ke seluruh perangkat tim.</p>
+            </div>
+            <div class="cms-topbar-actions">
+              <button type="button" class="pptx-btn secondary" id="cmsExportJsonBtn"><i class="ri-download-2-line"></i> Export JSON</button>
+              <button type="button" class="pptx-btn secondary" id="cmsImportJsonBtn"><i class="ri-upload-2-line"></i> Import JSON</button>
+              <input type="file" id="cmsImportFileInput" accept=".json" hidden>
+              <button type="button" class="pptx-btn secondary" id="cmsResetAllBtn"><i class="ri-refresh-line"></i> Reset Default</button>
+              <button type="button" class="pptx-btn secondary" id="cmsLogoutBtn"><i class="ri-lock-line"></i> Kunci CMS</button>
+              <button type="button" class="pptx-btn primary" id="cmsSaveSupabaseBtn"><i class="ri-save-3-line"></i> Simpan ke Supabase</button>
+            </div>
+          </div>
+
+          <div class="cms-grid">
+            <!-- Modul 1: Target SLA & Ambang Batas Status -->
+            <div class="cms-card" id="cmsCardTargets">
+              <div class="cms-card-header">
+                <i class="ri-focus-3-line"></i>
+                <div>
+                  <h4>1. Target SLA &amp; Ambang Status</h4>
+                  <p>Mengatur batas On Target Net/Gross dan rentang badge status.</p>
+                </div>
+              </div>
+              <div class="cms-form-grid">
+                <div class="cms-field">
+                  <label for="cmsNetTarget">Target Net Internal (hari kerja)</label>
+                  <input type="number" step="0.5" min="1" id="cmsNetTarget" class="pptx-input">
+                </div>
+                <div class="cms-field">
+                  <label for="cmsGrossTarget">Target Gross Lead Time (hari kerja)</label>
+                  <input type="number" step="0.5" min="1" id="cmsGrossTarget" class="pptx-input">
+                </div>
+                <div class="cms-field">
+                  <label for="cmsFastMax">Batas Status "Cepat" (&le; hari)</label>
+                  <input type="number" step="0.5" min="0.5" id="cmsFastMax" class="pptx-input">
+                </div>
+                <div class="cms-field">
+                  <label for="cmsSlowMin">Batas Status "Lambat" (&gt; hari)</label>
+                  <input type="number" step="0.5" min="1" id="cmsSlowMin" class="pptx-input">
+                </div>
+              </div>
+            </div>
+
+            <!-- Modul 2: Jam Kerja Operasional -->
+            <div class="cms-card" id="cmsCardWorkHours">
+              <div class="cms-card-header">
+                <i class="ri-time-line"></i>
+                <div>
+                  <h4>2. Jam Kerja Operasional Kantor</h4>
+                  <p>Dasar perhitungan Hari Kerja (Minggu otomatis libur).</p>
+                </div>
+              </div>
+              <div class="cms-form-grid">
+                <div class="cms-field">
+                  <label for="cmsWeekdayStart">Senin–Jumat Mulai (Jam)</label>
+                  <input type="number" min="0" max="23" id="cmsWeekdayStart" class="pptx-input">
+                </div>
+                <div class="cms-field">
+                  <label for="cmsWeekdayEnd">Senin–Jumat Selesai (Jam)</label>
+                  <input type="number" min="1" max="24" id="cmsWeekdayEnd" class="pptx-input">
+                </div>
+                <div class="cms-field">
+                  <label for="cmsSatStart">Sabtu Mulai (Jam)</label>
+                  <input type="number" min="0" max="23" id="cmsSatStart" class="pptx-input">
+                </div>
+                <div class="cms-field">
+                  <label for="cmsSatEnd">Sabtu Selesai (Jam)</label>
+                  <input type="number" min="1" max="24" id="cmsSatEnd" class="pptx-input">
+                </div>
+              </div>
+            </div>
+
+            <!-- Modul 3: Bobot Poin & Pengali Kategori Job -->
+            <div class="cms-card" id="cmsCardWeights">
+              <div class="cms-card-header">
+                <i class="ri-scales-3-line"></i>
+                <div>
+                  <h4>3. Bobot Poin Tier &amp; Pengali Job</h4>
+                  <p>Rumus: Poin = Poin Tier &times; Pengali Kategori Job.</p>
+                </div>
+              </div>
+              <div class="cms-form-grid three-col">
+                <div class="cms-field">
+                  <label for="cmsTierAPoints">Poin Tier A</label>
+                  <input type="number" step="0.1" min="0" id="cmsTierAPoints" class="pptx-input">
+                </div>
+                <div class="cms-field">
+                  <label for="cmsTierBPoints">Poin Tier B</label>
+                  <input type="number" step="0.1" min="0" id="cmsTierBPoints" class="pptx-input">
+                </div>
+                <div class="cms-field">
+                  <label for="cmsTierCPoints">Poin Tier C</label>
+                  <input type="number" step="0.1" min="0" id="cmsTierCPoints" class="pptx-input">
+                </div>
+              </div>
+              <div class="cms-form-grid" style="margin-top:10px;">
+                <div class="cms-field">
+                  <label for="cmsMultBaru">Pengali Order Baru (&times;)</label>
+                  <input type="number" step="0.1" min="0" id="cmsMultBaru" class="pptx-input">
+                </div>
+                <div class="cms-field">
+                  <label for="cmsMultRepeatPerubahan">Pengali Repeat Perubahan (&times;)</label>
+                  <input type="number" step="0.1" min="0" id="cmsMultRepeatPerubahan" class="pptx-input">
+                </div>
+                <div class="cms-field">
+                  <label for="cmsMultRepeat">Pengali Repeat Murni (&times;)</label>
+                  <input type="number" step="0.1" min="0" id="cmsMultRepeat" class="pptx-input">
+                </div>
+                <div class="cms-field">
+                  <label for="cmsMultStandar">Pengali Tanpa Tag (&times;)</label>
+                  <input type="number" step="0.1" min="0" id="cmsMultStandar" class="pptx-input">
+                </div>
+              </div>
+            </div>
+
+            <!-- Modul 4: Banner Kebijakan & Pengumuman Divisi -->
+            <div class="cms-card" id="cmsCardPolicy">
+              <div class="cms-card-header">
+                <i class="ri-megaphone-line"></i>
+                <div>
+                  <h4>4. Banner Kebijakan Divisi</h4>
+                  <p>Tampilkan pengumuman resmi di bagian atas dashboard untuk seluruh tim.</p>
+                </div>
+              </div>
+              <div class="cms-field" style="margin-bottom:10px;">
+                <label class="pptx-check"><input type="checkbox" id="cmsPolicyEnabled"> Tampilkan Banner Kebijakan di Dashboard</label>
+              </div>
+              <div class="cms-field" style="margin-bottom:10px;">
+                <label for="cmsPolicyTitle">Judul Kebijakan</label>
+                <input type="text" id="cmsPolicyTitle" class="pptx-input" placeholder="Contoh: Kebijakan KPI 2027 Aktif">
+              </div>
+              <div class="cms-field">
+                <label for="cmsPolicyText">Isi Pengumuman</label>
+                <textarea id="cmsPolicyText" class="pptx-input" rows="2" placeholder="Contoh: Target Net Internal ≤ 8 hari kerja, Gross ≤ 12 hari kerja."></textarea>
+              </div>
+            </div>
+
+            <!-- Modul 5: Kalender Tanggal Merah Kantor -->
+            <div class="cms-card full-span" id="cmsSectionHoliday">
+              <div class="cms-card-header">
+                <i class="ri-calendar-close-line"></i>
+                <div>
+                  <h4>5. Kalender Tanggal Merah Kantor</h4>
+                  <p>Daftar tanggal merah yang dikecualikan dari perhitungan Hari Kerja.</p>
+                </div>
+              </div>
+              <div class="holiday-add-row">
+                <input type="date" id="cmsHolidayDateInput" class="pptx-input">
+                <input type="text" id="cmsHolidayLabelInput" class="pptx-input" placeholder="Keterangan (misal: Cuti Bersama Lebaran)">
+                <button type="button" class="pptx-btn primary" id="cmsHolidayAddBtn"><i class="ri-add-line"></i> Tambah</button>
+              </div>
+              <div class="holiday-presets-row">
+                <button type="button" class="pptx-btn secondary" id="cmsHolidayPreset2026"><i class="ri-sparkling-line"></i> Muat Libur Nasional 2026</button>
+                <button type="button" class="pptx-btn secondary" id="cmsHolidayPreset2027"><i class="ri-sparkling-line"></i> Muat Libur Nasional 2027</button>
+                <button type="button" class="pptx-btn secondary" id="cmsHolidayClearAll"><i class="ri-delete-bin-6-line"></i> Kosongkan</button>
+              </div>
+              <div class="holiday-list-wrap">
+                <div class="holiday-list-header">
+                  <span>Daftar Tanggal Merah Aktif</span>
+                  <span id="cmsHolidayListCount">0 tanggal</span>
+                </div>
+                <div class="holiday-list" id="cmsHolidayList"></div>
+              </div>
+            </div>
+
+            <!-- Modul 6: Pemetaan Tier Produk (A / B / C) -->
+            <div class="cms-card full-span" id="cmsSectionTier">
+              <div class="cms-card-header">
+                <i class="ri-medal-line"></i>
+                <div>
+                  <h4>6. Pemetaan Tier Produk (A / B / C)</h4>
+                  <p>Kelompokkan jenis produk atau tambahkan produk baru secara manual.</p>
+                </div>
+              </div>
+              <div class="cms-tier-add-row">
+                <input type="text" id="cmsNewProductName" class="pptx-input" placeholder="Tambah nama produk baru...">
+                <select id="cmsNewProductTier" class="tier-select">
+                  <option value="A">Tier A</option>
+                  <option value="B">Tier B</option>
+                  <option value="C" selected>Tier C</option>
+                </select>
+                <button type="button" class="pptx-btn primary" id="cmsAddProductBtn"><i class="ri-add-line"></i> Tambah Produk</button>
+              </div>
+              <div class="tier-toolbar-row">
+                <input type="text" id="cmsTierSearchInput" class="pptx-input" placeholder="Cari jenis produk...">
+                <button type="button" class="pptx-btn secondary" id="cmsTierResetDefaultBtn"><i class="ri-refresh-line"></i> Reset Tier Default</button>
+              </div>
+              <div class="holiday-list-wrap">
+                <div class="holiday-list-header">
+                  <span>Daftar Produk &amp; Tier</span>
+                  <span id="cmsTierProductCount">0 produk</span>
+                </div>
+                <div class="holiday-list tier-product-list" id="cmsTierProductList"></div>
+              </div>
+            </div>
+
+            <!-- Modul 7: Manajemen Tim Designer -->
+            <div class="cms-card full-span" id="cmsSectionDesigners">
+              <div class="cms-card-header">
+                <i class="ri-team-line"></i>
+                <div>
+                  <h4>7. Manajemen Tim Designer</h4>
+                  <p>Aktifkan atau nonaktifkan designer dari perhitungan dashboard.</p>
+                </div>
+              </div>
+              <div class="cms-designer-grid" id="cmsDesignerList"></div>
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
 
     <!-- Task Edit Modal -->
@@ -1305,7 +1628,7 @@
   </div>
 
   <script src="supabase-config.js"></script>
-  <script src="app.js?v=32"></script>
+  <script src="app.js?v=38"></script>
 </body>
 
 </html>
