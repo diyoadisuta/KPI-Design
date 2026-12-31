@@ -133,11 +133,6 @@
           <span>Kalender Libur</span>
           <span class="holiday-count-pill" id="holidayCountBadge">0</span>
         </button>
-        <button type="button" class="holiday-calendar-btn" id="openTierModalBtn"
-          title="Lihat atau atur pemetaan Tier Produk A/B/C di CMS (Non-Admin: Read-Only)">
-          <i class="ri-medal-line"></i>
-          <span>Tier Produk</span>
-        </button>
         <div class="skip-review-toggle"
           title="Jika aktif, perhitungan kecepatan hanya sampai Lempar File ke CTP (tanpa fallback ke Review)">
           <span class="skip-review-label">Skip Review</span>
@@ -321,7 +316,7 @@
         <div class="section-header" style="display:flex;justify-content:space-between;align-items:center;">
           <div>
             <h2 class="section-title"><i class="ri-focus-3-line section-title-icon"></i> KPI Scorecard per Designer</h2>
-            <p class="section-subtitle" id="scorecardTargetSubtitle">Target Kecepatan Net Internal ≤ 8 hari kerja (Gross ≤ 12 hari) • Poin Kontribusi Tier A/B/C</p>
+            <p class="section-subtitle" id="scorecardTargetSubtitle">Target Kecepatan Net Internal ≤ 8 hari kerja (Gross ≤ 12 hari) • Tanpa penalti kuota project/bulan</p>
           </div>
           <button class="manage-designer-btn" id="manageDesignerBtn">
             <i class="ri-settings-4-line"></i>
@@ -606,7 +601,6 @@
                 <th data-col="lemparFileKeCTP" data-sort="none">Lempar CTP</th>
                 <th data-col="review" data-sort="none">Review</th>
                 <th data-col="clientWaitDays" data-sort="none">Tunggu Klien</th>
-                <th data-col="contributionPoints" data-sort="none">Tier &amp; Poin</th>
                 <th data-col="speed" data-sort="none">Kecepatan</th>
                 <th data-col="status" data-sort="none">Status</th>
               </tr>
@@ -810,13 +804,12 @@
                 <h4><i class="ri-function-line"></i> Rumus Kecepatan Kerja (KPI 2027 — Full Net Internal)</h4>
                 <div class="guide-formula-box">
                   <code>Gross = Hari Kerja (File In &rarr; CTP / Review) &nbsp;[Target &le; 12 hari kerja]</code><br>
-                  <code><strong>Net Internal = Gross &minus; Tunggu Klien &nbsp;[Target &le; 8 hari kerja]</strong></code><br>
-                  <code>Poin Kontribusi = Poin Tier Produk (A:3 / B:2 / C:1) &times; Pengali Job (Baru:1,5&times; / Repeat Perubahan:1,0&times; / Repeat:0,6&times;)</code>
+                  <code><strong>Net Internal = Gross &minus; Tunggu Klien &nbsp;[Target &le; 8 hari kerja]</strong></code>
                 </div>
                 <p class="guide-formula-note">
-                  <strong>Penilaian Tanpa Penalti Kuota 16 Project/Bulan:</strong> Status <em>On Target / Off Target</em> pada Scorecard Designer dinilai murni dari pencapaian <strong>Kecepatan</strong> (Net &le; 8 hari kerja atau Gross &le; 12 hari kerja), sementara beban/kompleksitas kerja ditampilkan sebagai <strong>Total Poin Kontribusi (Tier A/B/C)</strong>.<br>
+                  <strong>Penilaian Tanpa Penalti Kuota 16 Project/Bulan:</strong> Status <em>On Target / Off Target</em> pada Scorecard Designer dinilai murni dari pencapaian <strong>Kecepatan</strong> (Net &le; 8 hari kerja atau Gross &le; 12 hari kerja), sementara jumlah project tetap ditampilkan sebagai informasi volume.<br>
                   <strong>Jam Kerja Operasional Primaprint:</strong> Senin&ndash;Jumat <code>08:00&ndash;17:00</code> (<strong>9 jam = 1,0 hari kerja</strong>), Sabtu <code>08:00&ndash;13:00</code> (<strong>5 jam &approx; 0,6 hari kerja</strong>), <strong>Minggu &amp; Tanggal Merah Kantor = 0 jam (Libur)</strong>.<br>
-                  <strong>Pengaturan Fleksibel:</strong> Gunakan tombol <strong>Kalender Libur</strong> untuk tanggal merah kantor dan <strong>Tier Produk</strong> untuk menyesuaikan pemetaan produk ke Tier A/B/C.
+                  <strong>Pengaturan Fleksibel:</strong> Gunakan tombol <strong>Kalender Libur</strong> untuk melihat/mengatur tanggal merah kantor di CMS Admin.
                 </p>
 
                 <div class="guide-skip-review-info">
@@ -1270,55 +1263,12 @@
               </div>
             </div>
 
-            <!-- Modul 3: Bobot Poin & Pengali Kategori Job -->
-            <div class="cms-card" id="cmsCardWeights">
-              <div class="cms-card-header">
-                <i class="ri-scales-3-line"></i>
-                <div>
-                  <h4>3. Bobot Poin Tier &amp; Pengali Job</h4>
-                  <p>Rumus: Poin = Poin Tier &times; Pengali Kategori Job.</p>
-                </div>
-              </div>
-              <div class="cms-form-grid three-col">
-                <div class="cms-field">
-                  <label for="cmsTierAPoints">Poin Tier A</label>
-                  <input type="number" step="0.1" min="0" id="cmsTierAPoints" class="pptx-input">
-                </div>
-                <div class="cms-field">
-                  <label for="cmsTierBPoints">Poin Tier B</label>
-                  <input type="number" step="0.1" min="0" id="cmsTierBPoints" class="pptx-input">
-                </div>
-                <div class="cms-field">
-                  <label for="cmsTierCPoints">Poin Tier C</label>
-                  <input type="number" step="0.1" min="0" id="cmsTierCPoints" class="pptx-input">
-                </div>
-              </div>
-              <div class="cms-form-grid" style="margin-top:10px;">
-                <div class="cms-field">
-                  <label for="cmsMultBaru">Pengali Order Baru (&times;)</label>
-                  <input type="number" step="0.1" min="0" id="cmsMultBaru" class="pptx-input">
-                </div>
-                <div class="cms-field">
-                  <label for="cmsMultRepeatPerubahan">Pengali Repeat Perubahan (&times;)</label>
-                  <input type="number" step="0.1" min="0" id="cmsMultRepeatPerubahan" class="pptx-input">
-                </div>
-                <div class="cms-field">
-                  <label for="cmsMultRepeat">Pengali Repeat Murni (&times;)</label>
-                  <input type="number" step="0.1" min="0" id="cmsMultRepeat" class="pptx-input">
-                </div>
-                <div class="cms-field">
-                  <label for="cmsMultStandar">Pengali Tanpa Tag (&times;)</label>
-                  <input type="number" step="0.1" min="0" id="cmsMultStandar" class="pptx-input">
-                </div>
-              </div>
-            </div>
-
-            <!-- Modul 4: Banner Kebijakan & Pengumuman Divisi -->
+            <!-- Modul 3: Banner Kebijakan & Pengumuman Divisi -->
             <div class="cms-card" id="cmsCardPolicy">
               <div class="cms-card-header">
                 <i class="ri-megaphone-line"></i>
                 <div>
-                  <h4>4. Banner Kebijakan Divisi</h4>
+                  <h4>3. Banner Kebijakan Divisi</h4>
                   <p>Tampilkan pengumuman resmi di bagian atas dashboard untuk seluruh tim.</p>
                 </div>
               </div>
@@ -1335,12 +1285,12 @@
               </div>
             </div>
 
-            <!-- Modul 5: Kalender Tanggal Merah Kantor -->
+            <!-- Modul 4: Kalender Tanggal Merah Kantor -->
             <div class="cms-card full-span" id="cmsSectionHoliday">
               <div class="cms-card-header">
                 <i class="ri-calendar-close-line"></i>
                 <div>
-                  <h4>5. Kalender Tanggal Merah Kantor</h4>
+                  <h4>4. Kalender Tanggal Merah Kantor</h4>
                   <p>Daftar tanggal merah yang dikecualikan dari perhitungan Hari Kerja.</p>
                 </div>
               </div>
@@ -1363,43 +1313,12 @@
               </div>
             </div>
 
-            <!-- Modul 6: Pemetaan Tier Produk (A / B / C) -->
-            <div class="cms-card full-span" id="cmsSectionTier">
-              <div class="cms-card-header">
-                <i class="ri-medal-line"></i>
-                <div>
-                  <h4>6. Pemetaan Tier Produk (A / B / C)</h4>
-                  <p>Kelompokkan jenis produk atau tambahkan produk baru secara manual.</p>
-                </div>
-              </div>
-              <div class="cms-tier-add-row">
-                <input type="text" id="cmsNewProductName" class="pptx-input" placeholder="Tambah nama produk baru...">
-                <select id="cmsNewProductTier" class="tier-select">
-                  <option value="A">Tier A</option>
-                  <option value="B">Tier B</option>
-                  <option value="C" selected>Tier C</option>
-                </select>
-                <button type="button" class="pptx-btn primary" id="cmsAddProductBtn"><i class="ri-add-line"></i> Tambah Produk</button>
-              </div>
-              <div class="tier-toolbar-row">
-                <input type="text" id="cmsTierSearchInput" class="pptx-input" placeholder="Cari jenis produk...">
-                <button type="button" class="pptx-btn secondary" id="cmsTierResetDefaultBtn"><i class="ri-refresh-line"></i> Reset Tier Default</button>
-              </div>
-              <div class="holiday-list-wrap">
-                <div class="holiday-list-header">
-                  <span>Daftar Produk &amp; Tier</span>
-                  <span id="cmsTierProductCount">0 produk</span>
-                </div>
-                <div class="holiday-list tier-product-list" id="cmsTierProductList"></div>
-              </div>
-            </div>
-
-            <!-- Modul 7: Manajemen Tim Designer -->
+            <!-- Modul 5: Manajemen Tim Designer -->
             <div class="cms-card full-span" id="cmsSectionDesigners">
               <div class="cms-card-header">
                 <i class="ri-team-line"></i>
                 <div>
-                  <h4>7. Manajemen Tim Designer</h4>
+                  <h4>5. Manajemen Tim Designer</h4>
                   <p>Aktifkan atau nonaktifkan designer dari perhitungan dashboard.</p>
                 </div>
               </div>
@@ -1628,7 +1547,7 @@
   </div>
 
   <script src="supabase-config.js"></script>
-  <script src="app.js?v=38"></script>
+  <script src="app.js?v=39"></script>
 </body>
 
 </html>

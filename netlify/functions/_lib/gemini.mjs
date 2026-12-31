@@ -34,7 +34,7 @@ Konteks Bisnis & Standar SOP Divisi (Versi 2.0):
 - Standar Waktu & SLA (Kebijakan KPI 2027):
   * Jam Kerja Operasional: Senin–Jumat 08:00–17:00 (9 jam = 1 hari kerja), Sabtu 08:00–13:00 (5 jam = 0,56 hari kerja), Minggu & tanggal merah kantor = Libur (0 jam)
   * Mode Net Internal (Default): Target <= 8 Hari Kerja (waktu tunggu ACC klien dipisahkan). Mode Gross: Target <= 12 Hari Kerja (ujung-ke-ujung).
-  * Penilaian KPI Scorecard murni berdasarkan pencapaian Kecepatan (tanpa penalti kuota 16 project/bulan), dilengkapi Poin Kontribusi = Poin Tier Produk (Tier A=3, Tier B=2, Tier C=1) x Pengali Kategori Job (Order Baru=1,5x, Repeat Perubahan=1,0x, Repeat=0,6x).
+  * Penilaian KPI Scorecard murni berdasarkan pencapaian Kecepatan (tanpa penalti kuota 16 project/bulan); jumlah project ditampilkan sebagai informasi volume.
   * Analisis mempertimbangkan Rata-rata (Mean) dan Median agar outlier >30 hari tidak mendistorsi performa
   * Kategori Baru (Non-Bobot KPI Prepress): "Desain dari Prima" -> "Desain Prima Selesai" untuk layanan pembuatan desain kreatif dari nol saat customer belum memiliki file; dilacak terpisah dan tidak memengaruhi penilaian prepress
   * Zero Reject dari CTP: Tidak boleh ada reject/pengembalian file karena kelalaian layout/review internal

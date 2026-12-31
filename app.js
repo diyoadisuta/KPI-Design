@@ -39,93 +39,11 @@ let statusThresholds = {
 let policyConfig = {
   enabled: false,
   title: 'Kebijakan KPI 2027 Aktif',
-  text: 'Target Net Internal ≤ 8 hari kerja, Gross ≤ 12 hari kerja. Poin Kontribusi menggunakan Tier Produk (A/B/C) × Kategori Job.',
+  text: 'Target Net Internal ≤ 8 hari kerja, Gross ≤ 12 hari kerja (tanpa penalti kuota project/bulan).',
 };
 
 function getActiveSpeedTarget() {
   return kpiMode === 'net' ? KPI_TARGETS.netSpeedDays : KPI_TARGETS.grossSpeedDays;
-}
-
-// ===== Sistem Poin Kontribusi: Tier Produk (A/B/C) × Pengali Kategori Job =====
-const TIER_BASE_POINTS = { A: 3.0, B: 2.0, C: 1.0 };
-
-const JOB_CATEGORY_MULTIPLIER = {
-  'Order Baru': 1.5,
-  'Repeat Perubahan': 1.0,
-  'Repeat': 0.6,
-  'Standar': 1.0,
-};
-
-const DEFAULT_PRODUCT_TIERS = {
-  // Tier A — Kompleks (3.0 pt): struktur die-line/packaging/multi-halaman
-  'paperbag': 'A',
-  'dus obat': 'A',
-  'dus lain': 'A',
-  'dus kosmetik': 'A',
-  'dus kue': 'A',
-  'dus makanan': 'A',
-  'kal meja': 'A',
-  'kalender': 'A',
-  'booklet': 'A',
-  'buku': 'A',
-  'katalog': 'A',
-  'hardbox': 'A',
-  'box': 'A',
-  // Tier B — Menengah (2.0 pt): finishing/lipat/ganging/variasi
-  'stiker': 'B',
-  'amplop': 'B',
-  'brosur': 'B',
-  'kartu': 'B',
-  'hang tag': 'B',
-  'label': 'B',
-  'sleeve': 'B',
-  'map': 'B',
-  'poster': 'B',
-  'voucher': 'B',
-  // Tier C — Ringan / Standar (1.0 pt): datar/cepat
-  'etiket': 'C',
-  'inner': 'C',
-  'service lain': 'C',
-  'nota': 'C',
-  'flyer': 'C',
-  'kop': 'C',
-  'kwitansi': 'C',
-};
-
-let productTierMap = { ...DEFAULT_PRODUCT_TIERS };
-
-function getProductTier(title) {
-  const key = (title || '').trim().toLowerCase();
-  if (!key) return 'C';
-  if (productTierMap[key]) return productTierMap[key];
-  // Partial keyword fallback for similar product names
-  if (key.includes('dus') || key.includes('paperbag') || key.includes('hardbox') || key.includes('buku') || key.includes('booklet') || key.includes('katalog') || key.includes('kal meja') || key.includes('kalender')) {
-    return 'A';
-  }
-  if (key.includes('stiker') || key.includes('amplop') || key.includes('brosur') || key.includes('kartu') || key.includes('hang tag') || key.includes('label') || key.includes('sleeve')) {
-    return 'B';
-  }
-  return 'C';
-}
-
-function getJobCategory(r) {
-  const tagsLower = (r.tags || '').toLowerCase();
-  if (r.manufactureRepeatPerubahan || tagsLower.includes('perubahan')) return 'Repeat Perubahan';
-  if (r.manufactureBaru || tagsLower.includes('baru')) return 'Order Baru';
-  if (r.manufactureRepeat || tagsLower.includes('repeat')) return 'Repeat';
-  return 'Standar';
-}
-
-function computeContributionPoints(r) {
-  const tier = getProductTier(r.title);
-  const category = getJobCategory(r);
-  const base = TIER_BASE_POINTS[tier] || 1.0;
-  const mult = JOB_CATEGORY_MULTIPLIER[category] || 1.0;
-  return {
-    tier,
-    category,
-    points: Math.round(base * mult * 10) / 10,
-  };
 }
 
 // ===== Primaprint Working Hours Engine (Sen-Jum 08:00-17:00 = 9j, Sab 08:00-13:00 = 5j, Minggu & Tanggal Merah = Libur) =====
@@ -358,7 +276,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   loadSkipReviewSetting();
   loadKpiModeSetting();
   initHolidayCalendar();
-  initTierConfigModal();
   await loadCmsSettingsFromSupabase();
   initCmsModule();
   loadOdooMetadata();
@@ -928,12 +845,6 @@ function recomputeRecordMetrics(r) {
   r.primaDesignDays = (r.desainDariPrima && r.desainPrimaSelesai)
     ? calculateWorkingDays(r.desainDariPrima, r.desainPrimaSelesai)
     : null;
-
-  // 6. Sistem Poin Kontribusi (Tier Produk A/B/C × Pengali Kategori Job)
-  const contrib = computeContributionPoints(r);
-  r.productTier = contrib.tier;
-  r.jobCategory = contrib.category;
-  r.contributionPoints = contrib.points;
 }
 
 function processAndRender(data) {
@@ -1864,7 +1775,7 @@ function renderTable() {
   if (sortCol && sortDir !== 'none') {
     data.sort((a, b) => {
       let va, vb;
-      if (['speed', 'clientWaitDays', 'contributionPoints'].includes(sortCol)) {
+      if (['speed', 'clientWaitDays'].includes(sortCol)) {
         va = a[sortCol] !== null && a[sortCol] !== undefined ? Number(a[sortCol]) : (sortDir === 'asc' ? Infinity : -Infinity);
         vb = b[sortCol] !== null && b[sortCol] !== undefined ? Number(b[sortCol]) : (sortDir === 'asc' ? Infinity : -Infinity);
       } else if (['fileIn', 'lemparFileKeCTP', 'review'].includes(sortCol)) {
@@ -1895,7 +1806,7 @@ function renderTable() {
   tbody.innerHTML = '';
 
   if (pageData.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="11" style="text-align:center;padding:40px;color:var(--text-muted);">Tidak ada data ditemukan</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="10" style="text-align:center;padding:40px;color:var(--text-muted);">Tidak ada data ditemukan</td></tr>`;
   } else {
     pageData.forEach(r => {
       const tr = document.createElement('tr');
@@ -1903,8 +1814,6 @@ function renderTable() {
 
       const designerDot = r.design ? getDesignerColor(r.design) : defaultColor;
       const waitDisplay = r.clientWaitDays > 0 ? `${r.clientWaitDays} hr` : '<span style="color:var(--text-muted)">0 hr</span>';
-      const tierKey = (r.productTier || 'C').toLowerCase();
-      const tierDisplay = `<span class="tier-badge tier-${tierKey}" title="Tier ${r.productTier} • ${r.jobCategory}">${r.productTier} • ${r.contributionPoints} pt</span>`;
       const speedTooltip = r.grossSpeed !== null
         ? `title="Net Internal: ${r.netSpeed} hr | Gross: ${r.grossSpeed} hr | Tunggu Klien: ${r.clientWaitDays || 0} hr"`
         : '';
@@ -1925,7 +1834,6 @@ function renderTable() {
         <td>${formatDate(r.lemparFileKeCTP)}</td>
         <td>${formatDate(r.review)}</td>
         <td>${waitDisplay}</td>
-        <td>${tierDisplay}</td>
         <td ${speedTooltip}>${r.speed !== null ? `<strong>${r.speed}</strong> hari` : '<span style="color:var(--text-muted)">—</span>'}</td>
         <td>${renderStatusBadge(r.speedStatus)}</td>
       `;
@@ -2136,8 +2044,8 @@ function updateKPIScorecard(data) {
   const subtitleEl = document.getElementById('scorecardTargetSubtitle');
   if (subtitleEl) {
     subtitleEl.textContent = kpiMode === 'net'
-      ? `Target Kecepatan Net Internal ≤ ${KPI_TARGETS.netSpeedDays} hari kerja (Gross ≤ ${KPI_TARGETS.grossSpeedDays} hr) • Poin Kontribusi Tier A/B/C`
-      : `Target Kecepatan Gross ≤ ${KPI_TARGETS.grossSpeedDays} hari kerja (Net ≤ ${KPI_TARGETS.netSpeedDays} hr) • Poin Kontribusi Tier A/B/C`;
+      ? `Target Kecepatan Net Internal ≤ ${KPI_TARGETS.netSpeedDays} hari kerja (Gross ≤ ${KPI_TARGETS.grossSpeedDays} hr) • Tanpa penalti kuota project/bulan`
+      : `Target Kecepatan Gross ≤ ${KPI_TARGETS.grossSpeedDays} hari kerja (Net ≤ ${KPI_TARGETS.netSpeedDays} hr) • Tanpa penalti kuota project/bulan`;
   }
 
   designers.forEach(name => {
@@ -2152,11 +2060,8 @@ function updateKPIScorecard(data) {
     const grossVals = validRecs.filter(r => r.grossSpeed !== null && r.grossSpeed >= 0).map(r => r.grossSpeed);
     const avgGross = grossVals.length > 0 ? Math.round((grossVals.reduce((a, b) => a + b, 0) / grossVals.length) * 10) / 10 : null;
 
-    // Poin Kontribusi (Tier A/B/C × Kategori Job) — informatif tanpa penalti kuota 16 prj/bln
-    const totalPoints = Math.round(records.reduce((acc, r) => acc + (r.contributionPoints || 0), 0) * 10) / 10;
-    const tierACount = records.filter(r => r.productTier === 'A').length;
-    const tierBCount = records.filter(r => r.productTier === 'B').length;
-    const tierCCount = records.filter(r => r.productTier === 'C').length;
+    const completedCount = validRecs.length;
+    const inProgressCount = records.filter(r => r.speedStatus === 'progress' || r.speedStatus === 'bottleneck').length;
 
     const speedPass = avgSpeed !== null && avgSpeed <= activeTarget;
     const overallPass = speedPass;
@@ -2199,16 +2104,16 @@ function updateKPIScorecard(data) {
           </div>
         </div>
         <div class="scorecard-metric">
-          <div class="metric-label"><i class="ri-medal-line"></i> Poin Kontribusi</div>
+          <div class="metric-label"><i class="ri-folder-check-line"></i> Volume Project</div>
           <div class="metric-value pass">
-            ${totalPoints} pt
+            ${totalProjects} prj
           </div>
           <div class="metric-sub-meta">
-            Tier A: <strong>${tierACount}</strong> • B: <strong>${tierBCount}</strong> • C: <strong>${tierCCount}</strong>
+            Selesai: <strong>${completedCount}</strong> • Proses: <strong>${inProgressCount}</strong>
           </div>
           <div class="metric-target">
             <span class="target-icon" style="color:var(--primary)"><i class="ri-stack-line"></i></span>
-            Total ${totalProjects} project (non-penalti)
+            Informatif (tanpa penalti kuota)
           </div>
         </div>
       </div>
@@ -2264,14 +2169,13 @@ function updateWorkloadAndBottlenecks(data) {
       const lowerName = name.toLowerCase();
       const designerProjects = activeProjects.filter(r => r.design && r.design.toLowerCase() === lowerName);
       const projectCount = designerProjects.length;
-      const queuePoints = Math.round(designerProjects.reduce((acc, r) => acc + (r.contributionPoints || 0), 0) * 10) / 10;
 
       let workloadClass = 'low';
       let workloadBadgeText = 'Rendah';
-      if (projectCount > 6 || queuePoints >= 15) {
+      if (projectCount > 6) {
         workloadClass = 'high';
         workloadBadgeText = 'Tinggi';
-      } else if (projectCount > 3 || queuePoints >= 8) {
+      } else if (projectCount > 3) {
         workloadClass = 'medium';
         workloadBadgeText = 'Sedang';
       }
@@ -2311,7 +2215,7 @@ function updateWorkloadAndBottlenecks(data) {
               <div class="workload-name">${capitalize(name)}</div>
             </div>
           </div>
-          <span class="workload-count-badge ${workloadClass}">${projectCount} Prj • ${queuePoints} pt (${workloadBadgeText})</span>
+          <span class="workload-count-badge ${workloadClass}">${projectCount} Project (${workloadBadgeText})</span>
         </div>
         <div class="workload-progress">
           <div class="workload-progress-fill ${workloadClass}" style="width: ${progressPercent}%"></div>
@@ -2362,7 +2266,6 @@ function exportToExcel() {
       const avgWait = validRecs.length > 0
         ? Math.round((validRecs.reduce((a, r) => a + (r.clientWaitDays || 0), 0) / validRecs.length) * 10) / 10
         : 0;
-      const totalPoints = Math.round(records.reduce((acc, r) => acc + (r.contributionPoints || 0), 0) * 10) / 10;
 
       const speedPass = avgSpeed !== null && avgSpeed <= activeTarget;
 
@@ -2370,10 +2273,6 @@ function exportToExcel() {
         'Designer': capitalize(name),
         'Mode KPI': kpiMode === 'net' ? 'Net Internal' : 'Gross',
         'Total Project': records.length,
-        'Total Poin Kontribusi': totalPoints,
-        'Tier A': records.filter(r => r.productTier === 'A').length,
-        'Tier B': records.filter(r => r.productTier === 'B').length,
-        'Tier C': records.filter(r => r.productTier === 'C').length,
         'Rata-rata Kecepatan (hr kerja)': avgSpeed !== null ? avgSpeed : '-',
         'Median (hr kerja)': medSpeed !== null ? medSpeed : '-',
         'Avg Tunggu Klien (hr)': avgWait,
@@ -2387,10 +2286,9 @@ function exportToExcel() {
 
     const wsKPI = XLSX.utils.json_to_sheet(kpiRows);
 
-    // Set column widths (15 columns matching kpiRows)
+    // Set column widths (11 columns matching kpiRows)
     wsKPI['!cols'] = [
-      { wch: 20 }, { wch: 14 }, { wch: 14 }, { wch: 22 },
-      { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 26 },
+      { wch: 20 }, { wch: 14 }, { wch: 14 }, { wch: 26 },
       { wch: 18 }, { wch: 20 }, { wch: 20 }, { wch: 14 },
       { wch: 22 }, { wch: 22 }, { wch: 10 }
     ];
@@ -2401,9 +2299,6 @@ function exportToExcel() {
       'Title': r.title || '',
       'Customer': r.customer || '',
       'Produk': r.productDescription || '',
-      'Tier Produk': r.productTier ? `Tier ${r.productTier}` : 'Tier C',
-      'Kategori Job': r.jobCategory || 'Standar',
-      'Poin Kontribusi': r.contributionPoints ?? '',
       'Designer': r.design || '',
       'Stage': r.stage || '',
       'Order Date': r.orderDate ? new Date(r.orderDate).toLocaleDateString('id-ID') : '',
@@ -2430,7 +2325,7 @@ function exportToExcel() {
 
     const wsDetail = XLSX.utils.json_to_sheet(detailRows);
     wsDetail['!cols'] = [
-      { wch: 24 }, { wch: 20 }, { wch: 24 }, { wch: 12 }, { wch: 18 }, { wch: 16 },
+      { wch: 24 }, { wch: 20 }, { wch: 24 },
       { wch: 16 }, { wch: 15 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 16 },
       { wch: 16 }, { wch: 15 }, { wch: 14 }, { wch: 15 }, { wch: 14 }, { wch: 16 },
       { wch: 20 }, { wch: 20 }, { wch: 18 }, { wch: 12 }, { wch: 18 }, { wch: 20 }
@@ -2635,132 +2530,6 @@ function updateKpiModeBadge() {
   }
 }
 
-// ===== Modal Pengaturan Tier Produk (A / B / C) =====
-function saveProductTiers() {
-  localStorage.setItem('kpi_product_tiers', JSON.stringify(productTierMap));
-  if (rawData.length > 0) {
-    processAndRender(rawData);
-  }
-}
-
-function renderTierProductList(query = '') {
-  const listEl = document.getElementById('tierProductList');
-  const countEl = document.getElementById('tierProductCount');
-  if (!listEl) return;
-
-  // Gabungkan produk dari data aktif + default presets
-  const freq = {};
-  rawData.forEach(r => {
-    const t = (r.title || '').trim();
-    if (!t) return;
-    const k = t.toLowerCase();
-    if (!freq[k]) freq[k] = { label: t, count: 0 };
-    freq[k].count++;
-  });
-  Object.keys(DEFAULT_PRODUCT_TIERS).forEach(k => {
-    if (!freq[k]) freq[k] = { label: capitalize(k), count: 0 };
-  });
-
-  const q = (query || '').trim().toLowerCase();
-  const items = Object.entries(freq)
-    .filter(([k, info]) => !q || k.includes(q) || info.label.toLowerCase().includes(q))
-    .sort((a, b) => b[1].count - a[1].count || a[1].label.localeCompare(b[1].label));
-
-  if (countEl) countEl.textContent = `${items.length} produk`;
-
-  if (items.length === 0) {
-    listEl.innerHTML = '<div class="holiday-empty">Produk tidak ditemukan.</div>';
-    return;
-  }
-
-  listEl.innerHTML = items.map(([key, info]) => {
-    const curTier = getProductTier(info.label);
-    return `
-      <div class="tier-product-row">
-        <div class="tier-product-info">
-          <span class="tier-product-name">${escHtml(info.label)}</span>
-          <span class="tier-product-count">${info.count} project di data aktif</span>
-        </div>
-        <select class="tier-select" data-tier-product="${escHtml(key)}">
-          <option value="A" ${curTier === 'A' ? 'selected' : ''}>Tier A (3,0 pt)</option>
-          <option value="B" ${curTier === 'B' ? 'selected' : ''}>Tier B (2,0 pt)</option>
-          <option value="C" ${curTier === 'C' ? 'selected' : ''}>Tier C (1,0 pt)</option>
-        </select>
-      </div>
-    `;
-  }).join('');
-
-  listEl.querySelectorAll('[data-tier-product]').forEach(sel => {
-    sel.addEventListener('change', () => {
-      const prodKey = sel.getAttribute('data-tier-product');
-      productTierMap[prodKey] = sel.value;
-      saveProductTiers();
-      showToast(`Tier "${capitalize(prodKey)}" diubah ke Tier ${sel.value} & Poin dihitung ulang`, 'success');
-    });
-  });
-}
-
-function initTierConfigModal() {
-  try {
-    const saved = localStorage.getItem('kpi_product_tiers');
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (parsed && typeof parsed === 'object') {
-        productTierMap = { ...DEFAULT_PRODUCT_TIERS, ...parsed };
-      }
-    }
-  } catch {
-    productTierMap = { ...DEFAULT_PRODUCT_TIERS };
-  }
-
-  const overlay = document.getElementById('tierModalOverlay');
-  const openBtn = document.getElementById('openTierModalBtn');
-  const closeBtn = document.getElementById('tierModalClose');
-  const doneBtn = document.getElementById('tierDoneBtn');
-  const searchInput = document.getElementById('tierSearchInput');
-  const resetBtn = document.getElementById('tierResetDefaultBtn');
-
-  const openModal = () => {
-    if (!overlay) return;
-    renderTierProductList(searchInput ? searchInput.value : '');
-    overlay.hidden = false;
-    overlay.classList.add('active');
-  };
-
-  const closeModal = () => {
-    if (!overlay) return;
-    overlay.classList.remove('active');
-    overlay.hidden = true;
-  };
-
-  if (openBtn) {
-    openBtn.addEventListener('click', () => {
-      openCmsSection('cmsSectionTier');
-    });
-  }
-  if (closeBtn) closeBtn.addEventListener('click', closeModal);
-  if (doneBtn) doneBtn.addEventListener('click', closeModal);
-  if (overlay) {
-    overlay.addEventListener('click', (e) => {
-      if (e.target === overlay) closeModal();
-    });
-  }
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && overlay && overlay.classList.contains('active')) closeModal();
-  });
-  if (searchInput) {
-    searchInput.addEventListener('input', () => renderTierProductList(searchInput.value));
-  }
-  if (resetBtn) {
-    resetBtn.addEventListener('click', () => {
-      productTierMap = { ...DEFAULT_PRODUCT_TIERS };
-      saveProductTiers();
-      renderTierProductList(searchInput ? searchInput.value : '');
-      showToast('Pemetaan Tier Produk dikembalikan ke default', 'info');
-    });
-  }
-}
-
 // ===== Kalender Tanggal Merah Kantor =====
 function rebuildHolidaySet() {
   officeHolidaySet = new Set(officeHolidays.map(h => h.date));
@@ -2929,9 +2698,6 @@ function buildCmsConfigPayload() {
       satStart: workingHoursConfig.satStart,
       satEnd: workingHoursConfig.satEnd,
     },
-    tierPoints: { ...TIER_BASE_POINTS },
-    jobMultipliers: { ...JOB_CATEGORY_MULTIPLIER },
-    productTiers: { ...productTierMap },
     holidays: [...officeHolidays],
     inactiveDesigners: [...inactiveDesigners],
     policy: { ...policyConfig },
@@ -2954,22 +2720,6 @@ function applyCmsConfig(cfg) {
     workingHoursConfig.weekdayEnd = Number(cfg.workingHours.weekdayEnd ?? 17);
     workingHoursConfig.satStart = Number(cfg.workingHours.satStart ?? 8);
     workingHoursConfig.satEnd = Number(cfg.workingHours.satEnd ?? 13);
-  }
-  if (cfg.tierPoints) {
-    if (cfg.tierPoints.A !== undefined) TIER_BASE_POINTS.A = Number(cfg.tierPoints.A);
-    if (cfg.tierPoints.B !== undefined) TIER_BASE_POINTS.B = Number(cfg.tierPoints.B);
-    if (cfg.tierPoints.C !== undefined) TIER_BASE_POINTS.C = Number(cfg.tierPoints.C);
-  }
-  if (cfg.jobMultipliers) {
-    Object.keys(JOB_CATEGORY_MULTIPLIER).forEach(k => {
-      if (cfg.jobMultipliers[k] !== undefined) {
-        JOB_CATEGORY_MULTIPLIER[k] = Number(cfg.jobMultipliers[k]);
-      }
-    });
-  }
-  if (cfg.productTiers && typeof cfg.productTiers === 'object') {
-    productTierMap = { ...DEFAULT_PRODUCT_TIERS, ...cfg.productTiers };
-    localStorage.setItem('kpi_product_tiers', JSON.stringify(productTierMap));
   }
   if (Array.isArray(cfg.holidays)) {
     officeHolidays = [...cfg.holidays];
@@ -3068,15 +2818,6 @@ async function saveCmsSettingsToSupabase() {
   workingHoursConfig.satStart = numVal('cmsSatStart', workingHoursConfig.satStart);
   workingHoursConfig.satEnd = numVal('cmsSatEnd', workingHoursConfig.satEnd);
 
-  TIER_BASE_POINTS.A = numVal('cmsTierAPoints', TIER_BASE_POINTS.A);
-  TIER_BASE_POINTS.B = numVal('cmsTierBPoints', TIER_BASE_POINTS.B);
-  TIER_BASE_POINTS.C = numVal('cmsTierCPoints', TIER_BASE_POINTS.C);
-
-  JOB_CATEGORY_MULTIPLIER['Order Baru'] = numVal('cmsMultBaru', JOB_CATEGORY_MULTIPLIER['Order Baru']);
-  JOB_CATEGORY_MULTIPLIER['Repeat Perubahan'] = numVal('cmsMultRepeatPerubahan', JOB_CATEGORY_MULTIPLIER['Repeat Perubahan']);
-  JOB_CATEGORY_MULTIPLIER['Repeat'] = numVal('cmsMultRepeat', JOB_CATEGORY_MULTIPLIER['Repeat']);
-  JOB_CATEGORY_MULTIPLIER['Standar'] = numVal('cmsMultStandar', JOB_CATEGORY_MULTIPLIER['Standar']);
-
   const polEnabled = document.getElementById('cmsPolicyEnabled');
   const polTitle = document.getElementById('cmsPolicyTitle');
   const polText = document.getElementById('cmsPolicyText');
@@ -3088,7 +2829,6 @@ async function saveCmsSettingsToSupabase() {
 
   const payload = buildCmsConfigPayload();
   localStorage.setItem('kpi_cms_config', JSON.stringify(payload));
-  localStorage.setItem('kpi_product_tiers', JSON.stringify(productTierMap));
   localStorage.setItem('kpi_office_holidays', JSON.stringify(officeHolidays));
   saveInactiveDesigners();
 
@@ -3143,10 +2883,6 @@ function renderCmsReadOnlySummary() {
   const holidayPreview = officeHolidays.slice(0, 6).map(h => `${h.date} (${escHtml(h.label)})`).join(', ')
     + (officeHolidays.length > 6 ? `, +${officeHolidays.length - 6} lainnya` : '');
 
-  const tierACount = Object.values(productTierMap).filter(t => t === 'A').length;
-  const tierBCount = Object.values(productTierMap).filter(t => t === 'B').length;
-  const tierCCount = Object.values(productTierMap).filter(t => t === 'C').length;
-
   container.innerHTML = `
     <div class="cms-ro-card">
       <h4><i class="ri-focus-3-line"></i> Target SLA &amp; Jam Kerja Aktif</h4>
@@ -3159,11 +2895,8 @@ function renderCmsReadOnlySummary() {
       </div>
     </div>
     <div class="cms-ro-card">
-      <h4><i class="ri-medal-line"></i> Bobot Poin &amp; Kalender Libur Aktif</h4>
+      <h4><i class="ri-calendar-close-line"></i> Kalender Libur Kantor Aktif</h4>
       <div class="cms-ro-list">
-        <div class="cms-ro-row"><span>Poin Dasar Tier A / B / C</span><strong>${TIER_BASE_POINTS.A} / ${TIER_BASE_POINTS.B} / ${TIER_BASE_POINTS.C} pt</strong></div>
-        <div class="cms-ro-row"><span>Pengali Baru / Repeat Ubah / Repeat</span><strong>${JOB_CATEGORY_MULTIPLIER['Order Baru']}× / ${JOB_CATEGORY_MULTIPLIER['Repeat Perubahan']}× / ${JOB_CATEGORY_MULTIPLIER['Repeat']}×</strong></div>
-        <div class="cms-ro-row"><span>Produk Terpetakan (A / B / C)</span><strong>${tierACount} / ${tierBCount} / ${tierCCount} produk</strong></div>
         <div class="cms-ro-row"><span>Tanggal Merah Kantor</span><strong>${officeHolidays.length} hari libur</strong></div>
         <div class="cms-ro-row" style="flex-direction:column;gap:2px;"><span>Daftar Libur Terdekat:</span><span style="font-size:11.5px;color:var(--on-surface-variant);">${holidayPreview || 'Belum ada tanggal merah'}</span></div>
       </div>
@@ -3181,13 +2914,6 @@ function syncCmsWorkspaceInputs() {
   setVal('cmsWeekdayEnd', workingHoursConfig.weekdayEnd);
   setVal('cmsSatStart', workingHoursConfig.satStart);
   setVal('cmsSatEnd', workingHoursConfig.satEnd);
-  setVal('cmsTierAPoints', TIER_BASE_POINTS.A);
-  setVal('cmsTierBPoints', TIER_BASE_POINTS.B);
-  setVal('cmsTierCPoints', TIER_BASE_POINTS.C);
-  setVal('cmsMultBaru', JOB_CATEGORY_MULTIPLIER['Order Baru']);
-  setVal('cmsMultRepeatPerubahan', JOB_CATEGORY_MULTIPLIER['Repeat Perubahan']);
-  setVal('cmsMultRepeat', JOB_CATEGORY_MULTIPLIER['Repeat']);
-  setVal('cmsMultStandar', JOB_CATEGORY_MULTIPLIER['Standar']);
 
   const polEnabled = document.getElementById('cmsPolicyEnabled');
   if (polEnabled) polEnabled.checked = !!policyConfig.enabled;
@@ -3195,7 +2921,6 @@ function syncCmsWorkspaceInputs() {
   setVal('cmsPolicyText', policyConfig.text || '');
 
   renderCmsHolidayList();
-  renderCmsTierProductList(document.getElementById('cmsTierSearchInput')?.value || '');
   renderCmsDesignerList();
 }
 
@@ -3226,61 +2951,6 @@ function renderCmsHolidayList() {
       officeHolidays = officeHolidays.filter(x => x.date !== targetDate);
       saveOfficeHolidays();
       renderCmsHolidayList();
-    });
-  });
-}
-
-function renderCmsTierProductList(query = '') {
-  const listEl = document.getElementById('cmsTierProductList');
-  const countEl = document.getElementById('cmsTierProductCount');
-  if (!listEl) return;
-
-  const freq = {};
-  rawData.forEach(r => {
-    const t = (r.title || '').trim();
-    if (!t) return;
-    const k = t.toLowerCase();
-    if (!freq[k]) freq[k] = { label: t, count: 0 };
-    freq[k].count++;
-  });
-  Object.keys(productTierMap).forEach(k => {
-    if (!freq[k]) freq[k] = { label: capitalize(k), count: 0 };
-  });
-
-  const q = (query || '').trim().toLowerCase();
-  const items = Object.entries(freq)
-    .filter(([k, info]) => !q || k.includes(q) || info.label.toLowerCase().includes(q))
-    .sort((a, b) => b[1].count - a[1].count || a[1].label.localeCompare(b[1].label));
-
-  if (countEl) countEl.textContent = `${items.length} produk`;
-  if (items.length === 0) {
-    listEl.innerHTML = '<div class="holiday-empty">Produk tidak ditemukan.</div>';
-    return;
-  }
-
-  listEl.innerHTML = items.map(([key, info]) => {
-    const curTier = getProductTier(info.label);
-    return `
-      <div class="tier-product-row">
-        <div class="tier-product-info">
-          <span class="tier-product-name">${escHtml(info.label)}</span>
-          <span class="tier-product-count">${info.count} project di data aktif</span>
-        </div>
-        <select class="tier-select" data-cms-tier-product="${escHtml(key)}">
-          <option value="A" ${curTier === 'A' ? 'selected' : ''}>Tier A (${TIER_BASE_POINTS.A} pt)</option>
-          <option value="B" ${curTier === 'B' ? 'selected' : ''}>Tier B (${TIER_BASE_POINTS.B} pt)</option>
-          <option value="C" ${curTier === 'C' ? 'selected' : ''}>Tier C (${TIER_BASE_POINTS.C} pt)</option>
-        </select>
-      </div>
-    `;
-  }).join('');
-
-  listEl.querySelectorAll('[data-cms-tier-product]').forEach(sel => {
-    sel.addEventListener('change', () => {
-      const prodKey = sel.getAttribute('data-cms-tier-product');
-      productTierMap[prodKey] = sel.value;
-      saveProductTiers();
-      showToast(`Tier "${capitalize(prodKey)}" diubah ke Tier ${sel.value}`, 'success');
     });
   });
 }
@@ -3443,28 +3113,6 @@ function initCmsModule() {
     renderCmsHolidayList();
   });
 
-  // Tier controls inside CMS
-  document.getElementById('cmsTierSearchInput')?.addEventListener('input', (e) => {
-    renderCmsTierProductList(e.target.value);
-  });
-  document.getElementById('cmsTierResetDefaultBtn')?.addEventListener('click', () => {
-    productTierMap = { ...DEFAULT_PRODUCT_TIERS };
-    saveProductTiers();
-    renderCmsTierProductList(document.getElementById('cmsTierSearchInput')?.value || '');
-    showToast('Pemetaan Tier Produk dikembalikan ke default', 'info');
-  });
-  document.getElementById('cmsAddProductBtn')?.addEventListener('click', () => {
-    const nameEl = document.getElementById('cmsNewProductName');
-    const tierEl = document.getElementById('cmsNewProductTier');
-    const prodName = (nameEl?.value || '').trim().toLowerCase();
-    if (!prodName) return showToast('Masukkan nama produk baru', 'warning');
-    productTierMap[prodName] = tierEl?.value || 'C';
-    if (nameEl) nameEl.value = '';
-    saveProductTiers();
-    renderCmsTierProductList(document.getElementById('cmsTierSearchInput')?.value || '');
-    showToast(`Produk "${capitalize(prodName)}" ditambahkan ke Tier ${productTierMap[prodName]}`, 'success');
-  });
-
   // Export / Import / Reset All CMS Config
   document.getElementById('cmsExportJsonBtn')?.addEventListener('click', () => {
     const blob = new Blob([JSON.stringify(buildCmsConfigPayload(), null, 2)], { type: 'application/json' });
@@ -3500,12 +3148,6 @@ function initCmsModule() {
     KPI_TARGETS.grossSpeedDays = 12;
     statusThresholds = { fastMax: 3, slowMin: 14 };
     workingHoursConfig = { weekdayStart: 8, weekdayEnd: 17, satStart: 8, satEnd: 13 };
-    TIER_BASE_POINTS.A = 3.0; TIER_BASE_POINTS.B = 2.0; TIER_BASE_POINTS.C = 1.0;
-    JOB_CATEGORY_MULTIPLIER['Order Baru'] = 1.5;
-    JOB_CATEGORY_MULTIPLIER['Repeat Perubahan'] = 1.0;
-    JOB_CATEGORY_MULTIPLIER['Repeat'] = 0.6;
-    JOB_CATEGORY_MULTIPLIER['Standar'] = 1.0;
-    productTierMap = { ...DEFAULT_PRODUCT_TIERS };
     officeHolidays = [...PRESET_HOLIDAYS_2026];
     policyConfig = { enabled: false, title: 'Kebijakan KPI 2027 Aktif', text: '' };
     rebuildHolidaySet();
@@ -4059,7 +3701,6 @@ function openDesignerDetail(designerName) {
   const bottleneckCount = records.filter(r => r.speedStatus === 'bottleneck').length;
 
   const medSpeed = calcMedian(speeds);
-  const totalPoints = Math.round(records.reduce((acc, r) => acc + (r.contributionPoints || 0), 0) * 10) / 10;
 
   // Filter state for modal
   let currentFilter = null; // null | { type: 'stage', id, label, startKey, endKey, avg, count } | { type: 'status', status, label }
@@ -4071,7 +3712,7 @@ function openDesignerDetail(designerName) {
       <div class="dd-avatar" style="background:${color.bg}">${initials}</div>
       <div class="dd-header-info">
         <h2>${capitalize(designerName)}</h2>
-        <p>Designer • ${totalProjects} project • <strong>${totalPoints} pt</strong> kontribusi • Median ${medSpeed !== null ? medSpeed + ' hr' : '—'}</p>
+        <p>Designer • ${totalProjects} project • Median ${medSpeed !== null ? medSpeed + ' hr' : '—'}</p>
       </div>
     </div>
     <div class="dd-stats-grid">
@@ -5047,20 +4688,18 @@ function buildKpiContext() {
     : 0;
   const primaDesignCount = data.filter(r => r.isPrimaDesign).length;
 
-  // Designer breakdown (with Contribution Points)
+  // Designer breakdown
   const designerMap = {};
   data.forEach(r => {
     const d = (r.design || '').trim();
     if (!d || d === 'False') return;
-    if (!designerMap[d]) designerMap[d] = { count: 0, speeds: [], points: 0 };
+    if (!designerMap[d]) designerMap[d] = { count: 0, speeds: [] };
     designerMap[d].count++;
-    designerMap[d].points += (r.contributionPoints || 0);
     if (r.speed !== null && r.speed >= 0) designerMap[d].speeds.push(r.speed);
   });
   const designers = Object.entries(designerMap).map(([name, info]) => ({
     name: name.charAt(0).toUpperCase() + name.slice(1),
     count: info.count,
-    points: Math.round(info.points * 10) / 10,
     avgSpeed: info.speeds.length > 0
       ? Math.round((info.speeds.reduce((a, b) => a + b, 0) / info.speeds.length) * 10) / 10
       : null,

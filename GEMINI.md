@@ -57,10 +57,7 @@ $$\text{Net Internal} = \text{Gross Lead Time} - \text{Waktu Tunggu Klien (ACC A
   - **Mode Net Internal (Default):** Rata-rata kecepatan murni internal **$\le 8$ Hari Kerja**.
   - **Mode Gross:** Rata-rata total waktu pengerjaan ujung-ke-ujung **$\le 12$ Hari Kerja**.
   - Pemantauan selalu menampilkan **Rata-rata (Mean)** berdampingan bersama **Median** agar outlier $> 30$ hari tidak mendistorsi performa.
-* **Sistem Poin Kontribusi (`Tier Produk A/B/C × Kategori Job`):**
-  - Menggantikan penalti kuota `≥ 16 project/bulan` dengan metrik produktivitas berbasis kompleksitas: $\text{Poin} = \text{Poin Tier} \times \text{Pengali Job}$.
-  - **Tier Produk** (dapat disesuaikan di dashboard lewat *Tier Produk*): **Tier A (Kompleks = `3,0` pt)** untuk Paperbag/Dus/Buku/Booklet/Kal Meja, **Tier B (Menengah = `2,0` pt)** untuk Stiker/Amplop/Brosur/Kartu/Hang Tag/Label/Sleeve, **Tier C (Ringan = `1,0` pt)** untuk Etiket/Inner/Nota/Flyer/Service Lain.
-  - **Pengali Kategori Job:** Order Baru **`1,5×`**, Repeat Perubahan **`1,0×`**, Repeat (tanpa perubahan) **`0,6×`**, Tanpa Tag **`1,0×`**.
+  - Status *On Target / Off Target* dinilai murni dari pencapaian Kecepatan (jumlah project ditampilkan sebagai informasi volume tanpa penalti kuota).
 * **Pemisahan Waktu Tunggu Klien (Full Net Internal / Opsi A):** Seluruh durasi menunggu persetujuan klien/marketing (`Send AW → ACC AW`, `Send Digital → ACC Digital`, `Send Dummy → ACC Dummy`) otomatis dipisahkan dari durasi kerja murni designer dan ditampilkan transparan sebagai metrik tersendiri.
 * **Kategori Baru 2027 (`Desain dari Prima` → `Desain Prima Selesai`):** Layanan pembuatan desain kreatif dari nol saat customer belum memiliki file/artwork. Dipantau pada panel tracking terpisah (**non-bobot / tidak memengaruhi skor penilaian KPI Prepress**).
 * **Alokasi Distribusi Waktu (Jalur A):**

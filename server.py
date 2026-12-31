@@ -161,7 +161,7 @@ Konteks Bisnis & Standar SOP Divisi (Versi 2.0):
 - Standar Waktu & SLA (Kebijakan KPI 2027):
   * Jam Kerja Operasional: Senin–Jumat 08:00–17:00 (9 jam = 1 hari kerja), Sabtu 08:00–13:00 (5 jam = 0,56 hari kerja), Minggu & tanggal merah kantor = Libur (0 jam)
   * Mode Net Internal (Default): Target ≤ 8 Hari Kerja (waktu tunggu ACC klien dipisahkan). Mode Gross: Target ≤ 12 Hari Kerja (ujung-ke-ujung).
-  * Penilaian KPI Scorecard murni berdasarkan pencapaian Kecepatan (tanpa penalti kuota 16 project/bulan), dilengkapi Poin Kontribusi = Poin Tier Produk (Tier A=3, Tier B=2, Tier C=1) × Pengali Kategori Job (Order Baru=1,5×, Repeat Perubahan=1,0×, Repeat=0,6×).
+  * Penilaian KPI Scorecard murni berdasarkan pencapaian Kecepatan (tanpa penalti kuota 16 project/bulan); jumlah project ditampilkan sebagai informasi volume.
   * Tampilkan analisis dengan mempertimbangkan Rata-rata (Mean) dan Median agar outlier >30 hari tidak mendistorsi performa
   * Kategori Baru (Non-Bobot KPI Prepress): "Desain dari Prima" → "Desain Prima Selesai" untuk layanan pembuatan desain kreatif dari nol saat customer belum memiliki file; dilacak terpisah dan tidak memengaruhi penilaian prepress
   * Zero Reject dari CTP: Tidak boleh ada reject/pengembalian file karena kelalaian layout/review internal
@@ -632,12 +632,10 @@ def handle_ai_chat(body):
         designers_info = []
         for d in context['designers']:
             info = f"  - {d['name']}: {d['count']} task"
-            if d.get('points') is not None:
-                info += f", {d['points']} pt"
             if d.get('avgSpeed') is not None:
                 info += f", avg {d['avgSpeed']} hr"
             designers_info.append(info)
-        ctx_parts.append("Beban & Poin Kontribusi designer:\n" + "\n".join(designers_info))
+        ctx_parts.append("Beban kerja designer:\n" + "\n".join(designers_info))
     if context.get('stageDistribution'):
         stages = [f"  - {s['name']}: {s['count']} task" for s in context['stageDistribution']]
         ctx_parts.append("Distribusi stage:\n" + "\n".join(stages))

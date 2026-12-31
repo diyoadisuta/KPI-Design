@@ -33,15 +33,12 @@ export default async (req) => {
     if (Array.isArray(context.designers) && context.designers.length) {
       const lines = context.designers.map((d) => {
         let info = `  - ${d.name}: ${d.count} task`;
-        if (d.points !== undefined && d.points !== null) {
-          info += `, ${d.points} pt`;
-        }
         if (d.avgSpeed !== undefined && d.avgSpeed !== null) {
           info += `, avg ${d.avgSpeed} hr`;
         }
         return info;
       });
-      ctxParts.push('Beban & Poin Kontribusi designer:\n' + lines.join('\n'));
+      ctxParts.push('Beban kerja designer:\n' + lines.join('\n'));
     }
     if (Array.isArray(context.stageDistribution) && context.stageDistribution.length) {
       const lines = context.stageDistribution.map((s) => `  - ${s.name}: ${s.count} task`);
